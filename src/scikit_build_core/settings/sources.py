@@ -93,6 +93,7 @@ __lazy_modules__ = {
 
 import dataclasses
 import os
+from collections.abc import Mapping
 from typing import Any, Literal, Protocol, TypeVar, get_args
 
 from .._compat.builtins import ExceptionGroup, add_note
@@ -107,7 +108,7 @@ from ..utils.typing import (
 TYPE_CHECKING = False
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator, Mapping, Sequence
+    from collections.abc import Generator, Iterator, Sequence
 
 
 T = TypeVar("T")
@@ -133,7 +134,11 @@ def _dig_strict(_dict: Mapping[str, Any], /, *names: str) -> Any:
 
     :raises KeyError: when ``names`` is missing
     """
-    for name in names:
+    for index, name in enumerate(names):
+        if not isinstance(_dict, Mapping):
+            path = ".".join(names[:index]) or "<root>"
+            msg = f"Expected a table at {path!r}, got {type(_dict).__name__}"
+            raise TypeError(msg)
         _dict = _dict[name]
     return _dict
 
