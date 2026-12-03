@@ -74,30 +74,38 @@ def test_init_generates_files(backend: str, tmp_path: Path) -> None:
 
 @pytest.mark.compile
 @pytest.mark.configure
+@pytest.mark.parametrize("backend", ["abi3", "abi3t"])
 @pytest.mark.skipif(
     sys.implementation.name != "cpython" or sys.version_info < (3, 15),
-    reason="The abi3t template requires CPython 3.15+",
+    reason="Exercise the Stable ABI suffixes introduced in CPython 3.15",
 )
 @pytest.mark.skipif(
     sysconfig.get_platform().startswith(("win", "msys", "mingw")),
     reason="Test requires a Stable ABI filename suffix",
 )
-def test_init_abi3t_wheel_suffix(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, virtualenv: VEnv
+def test_init_stable_abi_wheel_suffix(
+    backend: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, virtualenv: VEnv
 ) -> None:
+    gil_disabled = sysconfig.get_config_var("Py_GIL_DISABLED")
+    if backend == "abi3" and gil_disabled:
+        pytest.skip("The classic Stable ABI requires a GIL-enabled interpreter")
+
     project = tmp_path / "proj"
-    generate_project(project, "abi3t", "my-pkg")
+    generate_project(project, backend, "my-pkg")
     monkeypatch.chdir(project)
     dist = tmp_path / "dist"
     dist.mkdir()
 
     wheel = dist / build_wheel(str(dist))
-    abi = "abi3t" if sysconfig.get_config_var("Py_GIL_DISABLED") else "abi3"
+    abi = "abi3t" if gil_disabled else "abi3"
     suffix = "dll" if sys.platform.startswith("cygwin") else "so"
+    module = f"my_pkg/_core.{abi}.{suffix}"
+    if backend == "abi3" and sys.platform.startswith("cygwin"):
+        module = "my_pkg/_core.dll"
     # FindPython may choose a platform-qualified SOSABI on Python 3.15+.
-    # The template must apply scikit-build-core's selected suffix instead.
+    # Cygwin uses a bare .dll for classic ABI modules.
     with zipfile.ZipFile(wheel) as archive:
-        assert f"my_pkg/_core.{abi}.{suffix}" in archive.namelist()
+        assert module in archive.namelist()
 
     virtualenv.install(str(wheel))
     assert virtualenv.execute("import my_pkg; print(my_pkg.square(2))") == "4.0"
