@@ -6,8 +6,11 @@ find_package(
   COMPONENTS Interpreter Development.SABIModule
   REQUIRED)
 
-# Where FindPython adds an ABI tag, use the one older CPython versions recognize.
-if(SKBUILD_SABI_VERSION AND SKBUILD_SOABI AND Python_SOSABI)
+# Where FindPython adds an ABI tag, use the one older CPython versions
+# recognize.
+if(SKBUILD_SABI_VERSION
+   AND SKBUILD_SOABI
+   AND Python_SOSABI)
   set(Python_SOSABI "${SKBUILD_SOABI}")
 endif()
 
