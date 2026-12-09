@@ -90,13 +90,13 @@ def specifier_set(match: str, key: str) -> SpecifierSet:
     """
     Parses the version specifier of the override condition ``key``.
     """
-    try:
-        return SpecifierSet(match)
-    except (InvalidSpecifier, TypeError):
-        msg = (
-            f"{key!r} override must be a version specifier like '>=3.12', not {match!r}"
-        )
-        raise TypeError(msg) from None
+    if isinstance(match, str):
+        try:
+            return SpecifierSet(match)
+        except InvalidSpecifier:
+            pass
+    msg = f"{key!r} override must be a version specifier like '>=3.12', not {match!r}"
+    raise TypeError(msg)
 
 
 def version_match(value: str, match: str, name: str, key: str) -> str:
