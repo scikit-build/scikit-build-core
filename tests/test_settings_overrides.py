@@ -643,6 +643,50 @@ def test_skbuild_overrides_wrong_shape(tmp_path: Path, toml: str, match: str):
         SettingsReader.from_file(pyproject_toml)
 
 
+@pytest.mark.parametrize(
+    ("condition", "match"),
+    [
+        (
+            'python-version = "3.12"',
+            r"'python-version' override must be a version specifier like '>=3\.12', not '3\.12'",
+        ),
+        (
+            "python-version = 3.12",
+            r"'python-version' override must be a version specifier like '>=3\.12', not 3\.12",
+        ),
+        (
+            'system-cmake = "3.15"',
+            r"'system-cmake' override must be a version specifier",
+        ),
+        (
+            'platform-system = "*linux*"',
+            r"'platform-system' override is not a valid regex: '\*linux\*'",
+        ),
+        (
+            'platform-system = ["linux", "darwin"]',
+            r"'platform-system' override must be a regex string, not \['linux', 'darwin'\]",
+        ),
+        (
+            "env.SKB_TEST_VAR = 3",
+            r"'env\.SKB_TEST_VAR' override must be a regex string, not 3",
+        ),
+    ],
+    ids=["bare-version", "float", "system-cmake", "glob", "list", "env-int"],
+)
+def test_skbuild_overrides_bad_condition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, condition: str, match: str
+):
+    monkeypatch.setenv("SKB_TEST_VAR", "1")
+    pyproject_toml = tmp_path / "pyproject.toml"
+    pyproject_toml.write_text(
+        f'[[tool.scikit-build.overrides]]\nif.{condition}\nbuild-dir = "build"\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(TypeError, match=match):
+        SettingsReader.from_file(pyproject_toml)
+
+
 def test_skbuild_overrides_empty_if(
     tmp_path: Path,
 ):
@@ -684,12 +728,12 @@ def test_skbuild_overrides_invalid_key(
 
 @pytest.mark.parametrize("regex", ["is", "this", "^this", "string$"])
 def test_regex_match(regex: str):
-    assert regex_match("this_is_a_string", regex)
+    assert regex_match("this_is_a_string", regex, "state")
 
 
 @pytest.mark.parametrize("regex", ["^string", "this$", "other"])
 def test_not_regex_match(regex: str):
-    assert not regex_match("this_is_a_string", regex)
+    assert not regex_match("this_is_a_string", regex, "state")
 
 
 @pytest.mark.parametrize("envvar", ["BAR", "", None])

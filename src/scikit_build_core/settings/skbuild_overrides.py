@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any, Literal
 
-from packaging.specifiers import SpecifierSet
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from .. import __version__
 from .._logging import logger
@@ -86,20 +86,41 @@ def strtobool(value: str) -> bool:
     return value not in {"n", "no", "off", "false", "f"}
 
 
-def version_match(value: str, match: str, name: str) -> str:
+def specifier_set(match: str, key: str) -> SpecifierSet:
+    """
+    Parses the version specifier of the override condition ``key``.
+    """
+    try:
+        return SpecifierSet(match)
+    except (InvalidSpecifier, TypeError):
+        msg = (
+            f"{key!r} override must be a version specifier like '>=3.12', not {match!r}"
+        )
+        raise TypeError(msg) from None
+
+
+def version_match(value: str, match: str, name: str, key: str) -> str:
     """
     Returns a non-empty string if a version matches a specifier.
     """
-    matcher = SpecifierSet(match)
+    matcher = specifier_set(match, key)
     did_match = matcher.contains(value)
     return f"{match!r} matched {name} {value}" if did_match else ""
 
 
-def regex_match(value: str, match: str) -> str:
+def regex_match(value: str, match: str, key: str) -> str:
     """
     Returns a non-empty string if a value matches a regex.
     """
-    did_match = re.compile(match).search(value) is not None
+    if not isinstance(match, str):
+        msg = f"{key!r} override must be a regex string, not {match!r}"
+        raise TypeError(msg)
+    try:
+        pattern = re.compile(match)
+    except re.error as err:
+        msg = f"{key!r} override is not a valid regex: {match!r} ({err})"
+        raise TypeError(msg) from None
+    did_match = pattern.search(value) is not None
     return f"{match!r} matched {value!r}" if did_match else ""
 
 
@@ -143,7 +164,10 @@ def override_match(
     if scikit_build_version is not None:
         current_version = __version__
         match_msg = version_match(
-            current_version, scikit_build_version, "scikit-build-core"
+            current_version,
+            scikit_build_version,
+            "scikit-build-core",
+            "scikit-build-version",
         )
         if match_msg:
             passed_dict["scikit-build-version"] = match_msg
@@ -152,7 +176,9 @@ def override_match(
 
     if python_version is not None:
         current_python_version = ".".join(str(x) for x in sys.version_info[:2])
-        match_msg = version_match(current_python_version, python_version, "Python")
+        match_msg = version_match(
+            current_python_version, python_version, "Python", "python-version"
+        )
         if match_msg:
             passed_dict["python-version"] = match_msg
         else:
@@ -160,7 +186,9 @@ def override_match(
 
     if implementation_name is not None:
         current_implementation_name = sys.implementation.name
-        match_msg = regex_match(current_implementation_name, implementation_name)
+        match_msg = regex_match(
+            current_implementation_name, implementation_name, "implementation-name"
+        )
         if match_msg:
             passed_dict["implementation-name"] = match_msg
         else:
@@ -173,7 +201,10 @@ def override_match(
         if kind != "final":
             version += f"{kind[0]}{info.serial}"
         match_msg = version_match(
-            version, implementation_version, "Python implementation"
+            version,
+            implementation_version,
+            "Python implementation",
+            "implementation-version",
         )
         if match_msg:
             passed_dict["implementation-version"] = match_msg
@@ -182,7 +213,9 @@ def override_match(
 
     if platform_system is not None:
         current_platform_system = sys.platform
-        match_msg = regex_match(current_platform_system, platform_system)
+        match_msg = regex_match(
+            current_platform_system, platform_system, "platform-system"
+        )
         if match_msg:
             passed_dict["platform-system"] = match_msg
         else:
@@ -190,7 +223,9 @@ def override_match(
 
     if platform_machine is not None:
         current_platform_machine = platform.machine()
-        match_msg = regex_match(current_platform_machine, platform_machine)
+        match_msg = regex_match(
+            current_platform_machine, platform_machine, "platform-machine"
+        )
         if match_msg:
             passed_dict["platform-machine"] = match_msg
         else:
@@ -198,14 +233,14 @@ def override_match(
 
     if platform_node is not None:
         current_platform_node = platform.node()
-        match_msg = regex_match(current_platform_node, platform_node)
+        match_msg = regex_match(current_platform_node, platform_node, "platform-node")
         if match_msg:
             passed_dict["platform-node"] = match_msg
         else:
             failed_set.add("platform-node")
 
     if state is not None:
-        match_msg = regex_match(current_state, state)
+        match_msg = regex_match(current_state, state, "state")
         if match_msg:
             passed_dict["state"] = match_msg
         else:
@@ -233,7 +268,9 @@ def override_match(
     if system_cmake is not None:
         try:
             cmake = CMake.default_search(
-                version=SpecifierSet(system_cmake), module=False, env=current_env
+                version=specifier_set(system_cmake, "system-cmake"),
+                module=False,
+                env=current_env,
             )
             passed_dict["system-cmake"] = (
                 f"system cmake {cmake.version} found at {cmake.cmake_path} passing {system_cmake}"
@@ -249,7 +286,7 @@ def override_match(
 
     if abi_flags is not None:
         current_abi_flags = get_abi_flags()
-        match_msg = regex_match(current_abi_flags, abi_flags)
+        match_msg = regex_match(current_abi_flags, abi_flags, "abi-flags")
         if match_msg:
             passed_dict["abi-flags"] = match_msg
         else:
@@ -266,7 +303,7 @@ def override_match(
                 failed_set.add(f"env.{key}")
             else:
                 current_value = current_env[key]
-                match_msg = regex_match(current_value, value)
+                match_msg = regex_match(current_value, value, f"env.{key}")
 
                 if match_msg:
                     passed_dict[f"env.{key}"] = f"env {key}: {match_msg}"
@@ -302,7 +339,7 @@ def override_match(
                     if isinstance(cs_value, bool)
                     else cs_value
                 )
-                match_msg = regex_match(cs_str, cs_match)
+                match_msg = regex_match(cs_str, cs_match, f"config-setting.{cs_key}")
                 if match_msg:
                     passed_dict[f"config-setting.{cs_key}"] = (
                         f"config-setting {cs_key}: {match_msg}"
