@@ -31,7 +31,7 @@ from ..builder.sysconfig import get_abi_flags
 from ..cmake import CMake
 from ..errors import CMakeNotFoundError
 
-__all__ = ["OverrideRecord", "process_overrides", "regex_match"]
+__all__ = ["OverrideRecord", "process_overrides"]
 
 
 def __dir__() -> list[str]:
@@ -108,19 +108,25 @@ def version_match(value: str, match: str, name: str, key: str) -> str:
     return f"{match!r} matched {name} {value}" if did_match else ""
 
 
-def regex_match(value: str, match: str, key: str) -> str:
+def regex_compile(match: str, key: str) -> re.Pattern[str]:
     """
-    Returns a non-empty string if a value matches a regex.
+    Compiles the regex of the override condition ``key``.
     """
     if not isinstance(match, str):
         msg = f"{key!r} override must be a regex string, not {match!r}"
         raise TypeError(msg)
     try:
-        pattern = re.compile(match)
+        return re.compile(match)
     except re.error as err:
         msg = f"{key!r} override is not a valid regex: {match!r} ({err})"
         raise TypeError(msg) from None
-    did_match = pattern.search(value) is not None
+
+
+def regex_match(value: str, match: str, key: str) -> str:
+    """
+    Returns a non-empty string if a value matches a regex.
+    """
+    did_match = regex_compile(match, key).search(value) is not None
     return f"{match!r} matched {value!r}" if did_match else ""
 
 
@@ -132,6 +138,7 @@ def override_match(
     ],
     has_dist_info: bool,
     retry: bool,
+    where: str = "if",
     current_config_settings: Mapping[str, str | bool | None] | None = None,
     python_version: str | None = None,
     implementation_name: str | None = None,
@@ -153,6 +160,7 @@ def override_match(
     """
     Check if the current environment matches the overrides. Returns a dict of
     passed matches, with reasons for values, and a set of non-matches.
+    ``where`` is the location of the conditions, used in error messages.
     """
 
     passed_dict = {}
@@ -167,7 +175,7 @@ def override_match(
             current_version,
             scikit_build_version,
             "scikit-build-core",
-            "scikit-build-version",
+            f"{where}.scikit-build-version",
         )
         if match_msg:
             passed_dict["scikit-build-version"] = match_msg
@@ -177,7 +185,7 @@ def override_match(
     if python_version is not None:
         current_python_version = ".".join(str(x) for x in sys.version_info[:2])
         match_msg = version_match(
-            current_python_version, python_version, "Python", "python-version"
+            current_python_version, python_version, "Python", f"{where}.python-version"
         )
         if match_msg:
             passed_dict["python-version"] = match_msg
@@ -187,7 +195,9 @@ def override_match(
     if implementation_name is not None:
         current_implementation_name = sys.implementation.name
         match_msg = regex_match(
-            current_implementation_name, implementation_name, "implementation-name"
+            current_implementation_name,
+            implementation_name,
+            f"{where}.implementation-name",
         )
         if match_msg:
             passed_dict["implementation-name"] = match_msg
@@ -204,7 +214,7 @@ def override_match(
             version,
             implementation_version,
             "Python implementation",
-            "implementation-version",
+            f"{where}.implementation-version",
         )
         if match_msg:
             passed_dict["implementation-version"] = match_msg
@@ -214,7 +224,7 @@ def override_match(
     if platform_system is not None:
         current_platform_system = sys.platform
         match_msg = regex_match(
-            current_platform_system, platform_system, "platform-system"
+            current_platform_system, platform_system, f"{where}.platform-system"
         )
         if match_msg:
             passed_dict["platform-system"] = match_msg
@@ -224,7 +234,7 @@ def override_match(
     if platform_machine is not None:
         current_platform_machine = platform.machine()
         match_msg = regex_match(
-            current_platform_machine, platform_machine, "platform-machine"
+            current_platform_machine, platform_machine, f"{where}.platform-machine"
         )
         if match_msg:
             passed_dict["platform-machine"] = match_msg
@@ -233,14 +243,16 @@ def override_match(
 
     if platform_node is not None:
         current_platform_node = platform.node()
-        match_msg = regex_match(current_platform_node, platform_node, "platform-node")
+        match_msg = regex_match(
+            current_platform_node, platform_node, f"{where}.platform-node"
+        )
         if match_msg:
             passed_dict["platform-node"] = match_msg
         else:
             failed_set.add("platform-node")
 
     if state is not None:
-        match_msg = regex_match(current_state, state, "state")
+        match_msg = regex_match(current_state, state, f"{where}.state")
         if match_msg:
             passed_dict["state"] = match_msg
         else:
@@ -268,7 +280,7 @@ def override_match(
     if system_cmake is not None:
         try:
             cmake = CMake.default_search(
-                version=specifier_set(system_cmake, "system-cmake"),
+                version=specifier_set(system_cmake, f"{where}.system-cmake"),
                 module=False,
                 env=current_env,
             )
@@ -286,7 +298,7 @@ def override_match(
 
     if abi_flags is not None:
         current_abi_flags = get_abi_flags()
-        match_msg = regex_match(current_abi_flags, abi_flags, "abi-flags")
+        match_msg = regex_match(current_abi_flags, abi_flags, f"{where}.abi-flags")
         if match_msg:
             passed_dict["abi-flags"] = match_msg
         else:
@@ -299,22 +311,24 @@ def override_match(
                     passed_dict[f"env.{key}"] = f"env {key} is {value}"
                 else:
                     failed_set.add(f"env.{key}")
-            elif key not in current_env:
+                continue
+            # Check the regex before the presence check so that a bad value
+            # fails on all machines.
+            regex_compile(value, f"{where}.env.{key}")
+            if key not in current_env:
                 failed_set.add(f"env.{key}")
+                continue
+            match_msg = regex_match(current_env[key], value, f"{where}.env.{key}")
+            if match_msg:
+                passed_dict[f"env.{key}"] = f"env {key}: {match_msg}"
             else:
-                current_value = current_env[key]
-                match_msg = regex_match(current_value, value, f"env.{key}")
-
-                if match_msg:
-                    passed_dict[f"env.{key}"] = f"env {key}: {match_msg}"
-                else:
-                    failed_set.add(f"env.{key}")
+                failed_set.add(f"env.{key}")
 
     if config_setting:
         for cs_key, cs_match in config_setting.items():
             if current_config_settings is None or cs_key not in current_config_settings:
                 msg = (
-                    f"if.config-setting {cs_key!r} is not declared in"
+                    f"{where}.config-setting {cs_key!r} is not declared in"
                     " tool.scikit-build.config-setting"
                 )
                 raise TypeError(msg)
@@ -331,21 +345,25 @@ def override_match(
                     )
                 else:
                     failed_set.add(f"config-setting.{cs_key}")
-            elif cs_value is None:
+                continue
+            regex_compile(cs_match, f"{where}.config-setting.{cs_key}")
+            if cs_value is None:
                 failed_set.add(f"config-setting.{cs_key}")
-            else:
-                cs_str = (
-                    ("true" if cs_value else "false")
-                    if isinstance(cs_value, bool)
-                    else cs_value
+                continue
+            cs_str = (
+                ("true" if cs_value else "false")
+                if isinstance(cs_value, bool)
+                else cs_value
+            )
+            match_msg = regex_match(
+                cs_str, cs_match, f"{where}.config-setting.{cs_key}"
+            )
+            if match_msg:
+                passed_dict[f"config-setting.{cs_key}"] = (
+                    f"config-setting {cs_key}: {match_msg}"
                 )
-                match_msg = regex_match(cs_str, cs_match, f"config-setting.{cs_key}")
-                if match_msg:
-                    passed_dict[f"config-setting.{cs_key}"] = (
-                        f"config-setting {cs_key}: {match_msg}"
-                    )
-                else:
-                    failed_set.add(f"config-setting.{cs_key}")
+            else:
+                failed_set.add(f"config-setting.{cs_key}")
 
     if len(passed_dict) + len(failed_set) + len(unknown) < 1:
         msg = "At least one override must be provided"
@@ -445,7 +463,7 @@ def process_overrides(
     if not isinstance(overrides, list):
         msg = "'overrides' must be an array of tables ([[overrides]]), not a table"
         raise TypeError(msg)
-    for override in overrides:
+    for index, override in enumerate(overrides):
         passed_any: dict[str, str] | None = None
         passed_all: dict[str, str] | None = None
         passed_not: dict[str, str] | None = None
@@ -469,6 +487,7 @@ def process_overrides(
                 current_state=state,
                 has_dist_info=has_dist_info,
                 retry=retry,
+                where=f"overrides[{index}].if.any",
                 current_config_settings=config_settings,
                 **select,
             )
@@ -482,6 +501,7 @@ def process_overrides(
                 current_state=state,
                 has_dist_info=has_dist_info,
                 retry=retry,
+                where=f"overrides[{index}].if.not",
                 current_config_settings=config_settings,
                 **select,
             )
@@ -501,6 +521,7 @@ def process_overrides(
                 current_state=state,
                 has_dist_info=has_dist_info,
                 retry=retry,
+                where=f"overrides[{index}].if",
                 current_config_settings=config_settings,
                 **select,
             )
