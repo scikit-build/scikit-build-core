@@ -6,8 +6,8 @@ find_package(
   COMPONENTS Interpreter Development.SABIModule
   REQUIRED)
 
-# Where FindPython adds an ABI tag, use the one older CPython versions
-# recognize.
+# On CPython 3.15+, FindPython can pick abi3t or a platform-tagged suffix that
+# older CPython cannot import. Use the suffix scikit-build-core selected.
 if(SKBUILD_SABI_VERSION
    AND SKBUILD_SOABI
    AND Python_SOSABI)
