@@ -276,6 +276,16 @@ def test_load_reply_dir_raises_group_or_oserror(kind, tmp_path):
         load_reply_dir(reply_dir)
 
 
+@pytest.mark.parametrize("load", [load_reply_dir, load_reply_dir_cattrs])
+def test_load_reply_dir_ignores_non_json_index_backup(load, tmp_path):
+    (tmp_path / "index-0.json").write_text(
+        "{" + VALID_CMAKE + ',"objects":[],"reply":{}}', encoding="utf-8"
+    )
+    (tmp_path / "index-0.json.bak").write_text("outdated backup", encoding="utf-8")
+
+    assert load(tmp_path).cmake.version.string == "3.1.0"
+
+
 @pytest.mark.parametrize("kind", BROKEN_REPLIES)
 def test_load_file_api_degrades_on_broken_reply(kind, tmp_path):
     # A broken file-api reply must not stop the build; the caller only loses
