@@ -147,10 +147,10 @@ from `build-system.requires` to a fixed location, like a git submodule.
 ## Missing `pyconfig.h` with a CPython source build on Windows
 
 When building an extension against a Python executable from the CPython build
-tree, `Python.h` and `pyconfig.h` can be in different source directories.
-For example, the Windows source tree has `Include/Python.h` and
-`PC/pyconfig.h`. CMake's FindPython accepts one directory in
-`Python_INCLUDE_DIR` and expects an installed header layout.
+tree, `Python.h` and `pyconfig.h` can be in different source directories. For
+example, the Windows source tree has `Include/Python.h` and `PC/pyconfig.h`.
+CMake's FindPython accepts one directory in `Python_INCLUDE_DIR` and expects an
+installed header layout.
 
 Install the CPython build first, then run the wheel build with that installed
 interpreter. A virtual environment created with the installed interpreter also
