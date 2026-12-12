@@ -57,7 +57,7 @@ class Converter:
         Load the newest index.json file and return the Index object.
         """
         # max() would raise ValueError, not IndexError, when there is no index
-        index_file = sorted(self.base_dir.glob("index-*"))[-1]  # noqa: FURB192
+        index_file = sorted(self.base_dir.glob("index-*.json"))[-1]  # noqa: FURB192
         return self.make_class(self._read_json(index_file), Index)
 
     def _read_json(self, path: Path) -> Any:
