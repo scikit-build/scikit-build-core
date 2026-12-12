@@ -42,3 +42,4 @@ class Toolchains:
     kind: str = "toolchains"
     version: APIVersion = APIVersion(1, 0)  # noqa: RUF009
     toolchains: list[Toolchain] = dataclasses.field(default_factory=list)
+    error: str | None = None
