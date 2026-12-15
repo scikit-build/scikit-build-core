@@ -120,6 +120,22 @@ pre-commit run -a
 
 to check all files.
 
+## Releasing
+
+Before a release, open a PR that finishes the changelog in
+`docs/about/changelog.md`. Then publish the release on GitHub with a `vX.Y.Z`
+tag. The CD workflow uploads it to PyPI.
+
+After a release, the generated docs show the previous version as the
+`minimum-version` default. Fetch the new tag, then regenerate:
+
+```bash
+git fetch --tags
+nox -t gen
+```
+
+Open a PR with the changes to `README.md` and `docs/reference/configs.md`.
+
 # Design info
 
 This section covers the design of scikit-build-core.
