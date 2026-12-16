@@ -101,6 +101,9 @@ class WheelWriter:
     variant_dist_info_contents: bytes | None = None
     reproducible: bool = False
     _zipfile: zipfile.ZipFile | None = None
+    _records: list[tuple[str, bytes, int]] = dataclasses.field(
+        default_factory=list, init=False, repr=False, compare=False
+    )
 
     @property
     def name_ver(self) -> str:
@@ -274,21 +277,31 @@ class WheelWriter:
     def write(self, filename: str, arcname: str | None = None) -> None:
         """Write a file to the archive. Paths are normalized to Posix paths."""
 
+        assert self._zipfile is not None
         with Path(filename).open("rb") as f:
             st = os.fstat(f.fileno())
-            data = f.read()
 
-        # Zipfiles require Posix paths for the arcname
-        zinfo = ZipInfo(
-            (arcname or filename).replace("\\", "/"),
-            date_time=self.timestamp(st.st_mtime),
-        )
-        zinfo.compress_type = zipfile.ZIP_DEFLATED
-        mode = (
-            normalize_file_permissions(st.st_mode) if self.reproducible else st.st_mode
-        )
-        zinfo.external_attr = (stat.S_IMODE(mode) | stat.S_IFMT(st.st_mode)) << 16
-        self.writestr(zinfo, data)
+            # Zipfiles require Posix paths for the arcname
+            zinfo = ZipInfo(
+                (arcname or filename).replace("\\", "/"),
+                date_time=self.timestamp(st.st_mtime),
+            )
+            zinfo.compress_type = zipfile.ZIP_DEFLATED
+            mode = (
+                normalize_file_permissions(st.st_mode)
+                if self.reproducible
+                else st.st_mode
+            )
+            zinfo.external_attr = (stat.S_IMODE(mode) | stat.S_IFMT(st.st_mode)) << 16
+            # Let ZipFile select ZIP64 before the first chunk is written.
+            zinfo.file_size = st.st_size
+            chunk_size = min(st.st_size or io.DEFAULT_BUFFER_SIZE, 1024 * 1024)
+            digest = hashlib.sha256()
+            with self._zipfile.open(zinfo, "w") as dest:
+                while chunk := f.read(chunk_size):
+                    digest.update(chunk)
+                    dest.write(chunk)
+        self._records.append((zinfo.filename, digest.digest(), zinfo.file_size))
 
     def writestr(self, zinfo_or_arcname: str | ZipInfo, data: bytes) -> None:
         """Write bytes (not strings) to the archive."""
@@ -308,11 +321,13 @@ class WheelWriter:
             f"\\ not supported in zip; got {zinfo.filename!r}"
         )
         self._zipfile.writestr(zinfo, data)
+        self._records.append((zinfo.filename, hashlib.sha256(data).digest(), len(data)))
 
     def __enter__(self) -> Self:
         if not self.wheelpath.parent.exists():
             self.wheelpath.parent.mkdir(parents=True)
 
+        self._records.clear()
         self._zipfile = zipfile.ZipFile(
             self.wheelpath, "w", compression=zipfile.ZIP_DEFLATED
         )
@@ -323,14 +338,9 @@ class WheelWriter:
         record = f"{self.dist_info}/RECORD"
         data = io.StringIO()
         writer = csv.writer(data, delimiter=",", quotechar='"', lineterminator="\n")
-        for member in self._zipfile.infolist():
-            assert "\\" not in member.filename, (
-                f"Invalid zip contents: {member.filename}"
-            )
-            with self._zipfile.open(member) as f:
-                member_data = f.read()
-            sha = _b64encode(hashlib.sha256(member_data).digest()).decode("ascii")
-            writer.writerow((member.filename, f"sha256={sha}", member.file_size))
+        for filename, digest, size in self._records:
+            sha = _b64encode(digest).decode("ascii")
+            writer.writerow((filename, f"sha256={sha}", size))
         writer.writerow((record, "", ""))
         self.writestr(record, data.getvalue().encode("utf-8"))
         self._zipfile.close()

@@ -1,3 +1,6 @@
+import base64
+import csv
+import hashlib
 import os
 import shutil
 import stat
@@ -171,6 +174,36 @@ def test_wheel_timestamp_non_reproducible_non_integer_epoch_errors(
     with pytest.raises(SystemExit):
         wheel.timestamp()
     assert "SOURCE_DATE_EPOCH" in capsys.readouterr().err
+
+
+def test_wheel_record_without_readback(tmp_path, monkeypatch):
+    wheel = _make_writer(tmp_path)
+    source = tmp_path / "source"
+    payload = b"abc" * 400_000
+    source.write_bytes(payload)
+    original_open = zipfile.ZipFile.open
+
+    def write_only(self, name, mode="r", *args, **kwargs):
+        assert mode == "w", "RECORD should not require decompressing the archive"
+        return original_open(self, name, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(zipfile.ZipFile, "open", write_only)
+        with wheel:
+            wheel.write(str(source), "pkg/one,two")
+            wheel.writestr("pkg/empty", b"")
+
+    record = f"{wheel.dist_info}/RECORD"
+    with zipfile.ZipFile(wheel.wheelpath) as zf:
+        assert zf.read("pkg/one,two") == payload
+        rows = list(csv.reader(zf.read(record).decode().splitlines()))
+        assert [row[0] for row in rows] == zf.namelist()
+        assert rows.pop() == [record, "", ""]
+        for name, digest, size in rows:
+            data = zf.read(name)
+            sha = base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+            assert digest == f"sha256={sha.rstrip(b'=').decode()}"
+            assert size == str(len(data))
 
 
 def test_wheel_write_normalizes_permissions(tmp_path, monkeypatch):
