@@ -152,6 +152,14 @@ example, the Windows source tree has `Include/Python.h` and `PC/pyconfig.h`.
 CMake's FindPython accepts one directory in `Python_INCLUDE_DIR` and expects an
 installed header layout.
 
+To compare the active interpreter's include directory with the location of
+`pyconfig.h`, run:
+
+```console
+$ python -c "import sysconfig; print(sysconfig.get_path('include'))"
+$ python -c "import sysconfig; print(sysconfig.get_config_h_filename())"
+```
+
 Install the CPython build first, then run the wheel build with that installed
 interpreter. A virtual environment created with the installed interpreter also
 works and keeps the project's dependencies separate.
