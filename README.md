@@ -183,7 +183,7 @@ print()
 | `format-keys` | `{}` | A table of extra variables for the formatted fields. |
 | `strict-config` | `true` | Strictly check all config options. |
 | `experimental` | `false` | Enable early previews of features not finalized yet. |
-| `minimum-version` | `"1.1"` (current version) | If set, this will provide a method for backward compatibility. |
+| `minimum-version` | `"1.2"` (current version) | If set, this will provide a method for backward compatibility. |
 | `build-dir` | `""` | The CMake build directory. Defaults to a unique temporary directory. |
 
 ### `cmake`
