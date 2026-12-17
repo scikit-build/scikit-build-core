@@ -229,8 +229,9 @@ class WheelWriter:
         exclude_spec = pathspec.GitIgnoreSpec.from_lines(exclude)
         # Staged symlinks may point at package sources that are not in staging.
         resolved_sources = {
-            Path(os.path.realpath(dst)): Path(src)
+            Path(resolve(dst)): Path(src)
             for src, dst in (source_mapping or {}).items()
+            for resolve in (os.path.realpath, os.path.abspath)
         }
 
         for key, path in plans.items():
@@ -243,7 +244,12 @@ class WheelWriter:
                 if f.is_file():
                     sources[f] = f
                 elif f.is_symlink():
-                    target = resolved_sources.get(Path(os.path.realpath(f)))
+                    # MSYS2 Python may not resolve a dangling link with realpath.
+                    target = resolved_sources.get(
+                        Path(os.path.realpath(f))
+                    ) or resolved_sources.get(
+                        Path(os.path.normpath(f.parent / f.readlink()))
+                    )
                     if target is not None:
                         sources[f] = target
             for filename in sorted(sources):

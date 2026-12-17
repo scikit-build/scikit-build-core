@@ -398,8 +398,8 @@ jobs:
           python -m pytest -n auto -ra --showlocals -m "not broken_on_urct"
           --durations=20
 
-  mingw64:
-    name: Tests on 🐍 3 • mingw64
+  clang64:
+    name: Tests on 🐍 3 • msys CLANG64
     needs: changes
     if: fromJSON(needs.changes.outputs.run-tests)
     runs-on: windows-latest
@@ -412,13 +412,13 @@ jobs:
     steps:
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
-          msystem: mingw64
+          msystem: CLANG64
           path-type: minimal
           update: true
           install: >-
             base-devel git
           pacboy: >-
-            python:p python-pip:p gcc:p cmake:p
+            python:p python-pip:p cc:p cmake:p
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -500,7 +500,7 @@ jobs:
         manylinux,
         cygwin,
         msys,
-        mingw64,
+        clang64,
         dist,
         docs,
       ]
@@ -520,7 +520,7 @@ jobs:
               manylinux,
               cygwin,
               msys,
-              mingw64,
+              clang64,
               dist,
               '
               || ''
