@@ -1,5 +1,37 @@
 # Changelog
 
+## Version 1.2.1
+
+This patch release fixes `if.cmake-wheel = false` overrides, which didn't work
+correctly. Wheels are written with lower peak memory used, because members are
+streamed and RECORD hashes are computed during the write. Staged symlinks to
+package sources are included on MSYS2. Check the iOS workaround docs if you ship
+wheels for iOS.
+
+Fixes:
+
+- Settings:
+  - Apply overrides with `if.cmake-wheel = false` by @abhi06032005 in #1660
+- File API:
+  - Ignore non-JSON backups when selecting a CMake reply index by @abhi06032005
+    in #1661
+  - Preserve errors from unsupported toolchain queries by @luxiaoyu070 in #1663
+- Wheel:
+  - Include dangling staged symlinks to package sources on the newest Pythons in
+    MSYS2 in #1667
+
+Performance:
+
+- Stream wheel members and compute RECORD hashes while writing by @Chorispora in
+  #1665
+
+Documentation:
+
+- Document a missing `pyconfig.h` with Windows CPython source builds by
+  @JOEL-JOSEPH-KB in #1662
+- Describe the iOS dynamic library requirement (#1666) in #1668
+- Document the release steps in #1664
+
 ## Version 1.2.0
 
 Several features were added to help packages avoid duplicating settings.
