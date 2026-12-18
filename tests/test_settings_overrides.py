@@ -1234,16 +1234,19 @@ def test_failed_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("sys_tag", ["win32", "linux"])
-def test_wheel_platform(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sys_tag: str):
+@pytest.mark.parametrize("cmake_wheel", ["true", "false"])
+def test_wheel_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sys_tag: str, cmake_wheel: str
+):
     pyproject_toml = tmp_path / "pyproject.toml"
     pyproject_toml.write_text(
         dedent(
-            """\
+            f"""\
             [tool.scikit-build]
             wheel.cmake = false
 
             [[tool.scikit-build.overrides]]
-            if.cmake-wheel = true
+            if.cmake-wheel = {cmake_wheel}
             wheel.cmake = true
             """
         ),
@@ -1259,7 +1262,7 @@ def test_wheel_platform(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sys_tag
 
     settings_reader = SettingsReader.from_file(pyproject_toml, retry=False)
     settings = settings_reader.settings
-    assert settings.wheel.cmake == (sys_tag == "win32")
+    assert settings.wheel.cmake == ((sys_tag == "win32") == (cmake_wheel == "true"))
 
 
 @pytest.mark.parametrize("cmake_version", ["3.21", "3.27"])

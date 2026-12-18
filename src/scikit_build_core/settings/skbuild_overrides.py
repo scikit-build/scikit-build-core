@@ -291,8 +291,13 @@ def override_match(
             failed_set.add("system-cmake")
 
     if cmake_wheel is not None:
-        if is_known_platform(known_wheels("cmake")):
-            passed_dict["cmake-wheel"] = "cmake wheel available on this platform"
+        wheel_available = is_known_platform(known_wheels("cmake"))
+        if wheel_available == cmake_wheel:
+            passed_dict["cmake-wheel"] = (
+                "cmake wheel available on this platform"
+                if wheel_available
+                else "cmake wheel unavailable on this platform"
+            )
         else:
             failed_set.add("cmake-wheel")
 
