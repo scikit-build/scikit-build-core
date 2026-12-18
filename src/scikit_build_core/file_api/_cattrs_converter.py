@@ -89,7 +89,7 @@ def make_converter(base_dir: Path) -> cattrs.preconf.json.JsonConverter:
 
 def load_reply_dir(reply_dir: Path) -> Index:
     converter = make_converter(reply_dir)
-    indexes = sorted(reply_dir.glob("index-*"))
+    indexes = sorted(reply_dir.glob("index-*.json"))
     if not indexes:
         msg = f"index file not found in {reply_dir}"
         raise IndexError(msg)
