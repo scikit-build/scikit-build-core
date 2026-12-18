@@ -324,6 +324,20 @@ def test_simple_pure(tmp_path):
     assert toolchains is not None
 
 
+@pytest.mark.parametrize("loader", [load_reply_dir, load_reply_dir_cattrs])
+def test_unsupported_toolchains_query(tmp_path, loader):
+    # CMake before 3.20 replies inline instead of referencing a toolchains file.
+    (tmp_path / "index-0.json").write_text(
+        "{" + VALID_CMAKE + ',"objects":[],"reply":{"toolchains-v1":'
+        '{"error":"unknown query file"}}}',
+        encoding="utf-8",
+    )
+    toolchains = loader(tmp_path).reply.toolchains_v1
+    assert toolchains is not None
+    assert toolchains.error == "unknown query file"
+    assert toolchains.toolchains == []
+
+
 def test_included_dir():
     reply_dir = DIR / "api/simple_pure/.cmake/api/v1/reply"
 
@@ -384,6 +398,7 @@ def test_included_dir():
     assert toolchains is not None
     # The populated toolchains-v1-*.json must actually be followed and parsed,
     # not silently structured into an empty stub.
+    assert toolchains.error is None
     assert toolchains.kind == "toolchains"
     assert toolchains.version.major == 1
     assert len(toolchains.toolchains) == 1
