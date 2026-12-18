@@ -295,10 +295,9 @@ class WheelWriter:
             zinfo.external_attr = (stat.S_IMODE(mode) | stat.S_IFMT(st.st_mode)) << 16
             # Let ZipFile select ZIP64 before the first chunk is written.
             zinfo.file_size = st.st_size
-            chunk_size = min(st.st_size or io.DEFAULT_BUFFER_SIZE, 1024 * 1024)
             digest = hashlib.sha256()
             with self._zipfile.open(zinfo, "w") as dest:
-                while chunk := f.read(chunk_size):
+                while chunk := f.read(1024 * 1024):
                     digest.update(chunk)
                     dest.write(chunk)
         self._records.append((zinfo.filename, digest.digest(), zinfo.file_size))
