@@ -89,6 +89,55 @@ provided automatically if you use cibuildwheel:
 
 ```
 
+````{tab} iOS / tvOS / watchOS / visionOS
+
+cibuildwheel provides a Python environment in which `sys.platform`,
+`sysconfig`, etc. simulate iOS. CMake and Ninja must be listed in
+cibuildwheel's `xbuild-tools` setting.
+
+:::{warning}
+
+Currently, toolchain files are not supplied for iOS on cibuildwheel. This means
+settings like `CMAKE_SYSTEM_NAME` and `CMAKE_CROSSCOMPILING` are not set for
+iOS.
+
+:::
+
+The App Store requires
+[binary extension modules](https://docs.python.org/3/using/ios.html#binary-extension-modules)
+to be dynamic libraries. CMake links `MODULE` libraries as bundles on all Apple
+platforms, and App Store upload rejects them. After `project()`, copy the shared
+library link flags to the module link flags for each language that you use:
+
+```cmake
+project(${SKBUILD_PROJECT_NAME} LANGUAGES C CXX Fortran)
+
+if(SKBUILD_SOABI MATCHES "(iphone|appletv|watch|xr)(os|simulator)$")
+  foreach(lang IN ITEMS C CXX Fortran)
+    set(CMAKE_SHARED_MODULE_CREATE_${lang}_FLAGS "${CMAKE_SHARED_LIBRARY_CREATE_${lang}_FLAGS}")
+  endforeach()
+endif()
+```
+
+The flags are different for each compiler, so do not write them by hand. For
+AppleClang, the value is `-dynamiclib -Wl,-headerpad_max_install_names`.
+
+A `-D` argument or `cmake.define` entry does not work for these variables,
+because `project()` sets them again. If you cannot edit the `CMakeLists.txt`,
+put the `if` block in a file and pass its absolute path with
+[`CMAKE_PROJECT_INCLUDE`](https://cmake.org/cmake/help/latest/variable/CMAKE_PROJECT_INCLUDE.html).
+
+To check a wheel, run `file` on the extension module. The output must contain
+"dynamically linked shared library", not "bundle".
+
+:::{note}
+
+We are investigating methods to make this work out of the box in the future.
+
+:::
+
+````
+
 ## Manual cross compilation
 
 The manual cross compilation assumes you have [toolchain file] prepared defining
