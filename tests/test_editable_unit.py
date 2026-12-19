@@ -225,7 +225,7 @@ def test_navigate_editable_pkg(editable_package: EditablePackage, virtualenv: VE
 
     site_packages.joinpath("_editable_skbc_pkg.py").write_text(editable_txt)
     site_packages.joinpath("_editable_skbc_pkg.pth").write_text(
-        "import _editable_skbc_pkg\n"
+        "import _editable_skbc_pkg; _editable_skbc_pkg.entrypoint()\n"
     )
 
     # Test the editable install
@@ -289,7 +289,7 @@ def test_navigate_editable_remapped_namespace(
 
     site_packages.joinpath("_editable_skbc_pkg.py").write_text(editable_txt)
     site_packages.joinpath("_editable_skbc_pkg.pth").write_text(
-        "import _editable_skbc_pkg\n"
+        "import _editable_skbc_pkg; _editable_skbc_pkg.entrypoint()\n"
     )
 
     # Importing the bare namespace package and a module under it must both work.
@@ -361,7 +361,6 @@ def test_navigate_editable_namespace_package(
         packages=search_dirs,
         reload_dir=None,
         settings=ScikitBuildSettings(),
-        use_start=False,
     )
     for fname, content in files.items():
         site_packages.joinpath(fname).write_bytes(content)
@@ -407,7 +406,6 @@ def test_navigate_editable_namespace_sibling_distribution(
         packages=package_search_dirs(packages),
         reload_dir=None,
         settings=ScikitBuildSettings(),
-        use_start=False,
     )
     for fname, content in files.items():
         site_packages.joinpath(fname).write_bytes(content)
@@ -545,7 +543,6 @@ def test_editable_redirect_files_external_install_prefix(tmp_path: Path):
         packages=[],
         reload_dir=tmp_path / "build",
         settings=ScikitBuildSettings(editable=EditableSettings(rebuild=True)),
-        use_start=False,
         install_prefix=install_prefix,
     )
 
@@ -557,29 +554,6 @@ def test_editable_redirect_files_external_install_prefix(tmp_path: Path):
     assert repr(install_prefix) in redirect
 
 
-def test_editable_redirect_files_legacy_pth(tmp_path: Path):
-    files = editable_redirect_files(
-        libdir=tmp_path,
-        mapping={},
-        name="pkg",
-        packages=[str(tmp_path / "src")],
-        reload_dir=None,
-        settings=ScikitBuildSettings(),
-        use_start=False,
-    )
-
-    assert set(files) == {"_editable_skbc_pkg.py", "_editable_skbc_pkg.pth"}
-    assert "_editable_skbc_pkg.start" not in files
-
-    pth = files["_editable_skbc_pkg.pth"].decode()
-    assert pth.splitlines()[0] == "import _editable_skbc_pkg"
-    assert str(tmp_path / "src") in pth
-
-    py = files["_editable_skbc_pkg.py"].decode()
-    assert "\ninstall(" in py
-    assert "def entrypoint()" not in py
-
-
 def test_editable_redirect_files_pep829_start(tmp_path: Path):
     files = editable_redirect_files(
         libdir=tmp_path,
@@ -588,7 +562,6 @@ def test_editable_redirect_files_pep829_start(tmp_path: Path):
         packages=[str(tmp_path / "src")],
         reload_dir=None,
         settings=ScikitBuildSettings(),
-        use_start=True,
     )
 
     assert set(files) == {
@@ -602,9 +575,11 @@ def test_editable_redirect_files_pep829_start(tmp_path: Path):
     assert start == "_editable_skbc_pkg:entrypoint".encode("utf-8-sig")
     assert start.startswith(b"\xef\xbb\xbf")
 
-    # The .pth keeps only the sys.path entries, no import line
     pth = files["_editable_skbc_pkg.pth"].decode()
-    assert "import _editable_skbc_pkg" not in pth
+    assert (
+        pth.splitlines()[0]
+        == "import _editable_skbc_pkg; _editable_skbc_pkg.entrypoint()"
+    )
     assert str(tmp_path / "src") in pth
 
     # The import is now a zero-argument entrypoint, not run at import time
@@ -613,44 +588,21 @@ def test_editable_redirect_files_pep829_start(tmp_path: Path):
     assert "\ninstall(" not in py
 
 
-def test_editable_redirect_files_pep829_no_paths(tmp_path: Path):
-    # With no package paths, no .pth file is needed on 3.15+
+def test_editable_redirect_files_pep829_no_paths(tmp_path: Path, virtualenv: VEnv):
+    source = tmp_path / "source.py"
+    source.write_text("answer = 42")
+    (tmp_path / "lib").mkdir()
     files = editable_redirect_files(
-        libdir=tmp_path,
-        mapping={},
+        libdir=tmp_path / "lib",
+        mapping={str(source): str(tmp_path / "lib/demo.py")},
         name="pkg",
         packages=[],
         reload_dir=None,
         settings=ScikitBuildSettings(),
-        use_start=True,
     )
-
-    assert set(files) == {"_editable_skbc_pkg.py", "_editable_skbc_pkg.start"}
-
-
-def test_editable_inplace_files_legacy_pth(tmp_path: Path):
-    files = editable_inplace_files(
-        name="pkg",
-        packages={"pkg": "src/pkg"},
-        package_paths=[str(tmp_path / "src")],
-        source_dir=tmp_path / "build",
-        settings=ScikitBuildSettings(),
-        use_start=False,
-    )
-
-    assert set(files) == {"_editable_skbc_pkg.py", "_editable_skbc_pkg.pth"}
-
-    pth = files["_editable_skbc_pkg.pth"].decode()
-    assert pth.splitlines()[0] == "import _editable_skbc_pkg"
-    assert str(tmp_path / "src") in pth
-
-    py = files["_editable_skbc_pkg.py"].decode()
-    # Inplace installs the rebuild-only finder, not the redirect one.
-    assert "\ninstall_inplace(" in py
-    assert "def entrypoint()" not in py
-    # The package leaf name is wrapped and the source dir is the rebuild path.
-    assert "'pkg'" in py
-    assert repr(str(tmp_path / "build")) in py
+    for filename, contents in files.items():
+        (virtualenv.purelib / filename).write_bytes(contents)
+    assert virtualenv.execute("import demo; print(demo.answer)") == "42"
 
 
 def test_editable_inplace_files_pep829_start(tmp_path: Path):
@@ -660,7 +612,6 @@ def test_editable_inplace_files_pep829_start(tmp_path: Path):
         package_paths=[str(tmp_path / "src")],
         source_dir=tmp_path / "build",
         settings=ScikitBuildSettings(),
-        use_start=True,
     )
 
     assert set(files) == {
@@ -673,12 +624,16 @@ def test_editable_inplace_files_pep829_start(tmp_path: Path):
     assert start == "_editable_skbc_pkg:entrypoint".encode("utf-8-sig")
 
     pth = files["_editable_skbc_pkg.pth"].decode()
-    assert "import _editable_skbc_pkg" not in pth
+    assert (
+        pth.splitlines()[0]
+        == "import _editable_skbc_pkg; _editable_skbc_pkg.entrypoint()"
+    )
     assert str(tmp_path / "src") in pth
 
     py = files["_editable_skbc_pkg.py"].decode()
     assert "def entrypoint() -> None:" in py
-    assert "install_inplace(" in py
+    assert "install_inplace(['pkg']," in py
+    assert repr(str(tmp_path / "build")) in py
 
 
 def test_editable_inplace_files_module_entry(tmp_path: Path):
@@ -691,7 +646,6 @@ def test_editable_inplace_files_module_entry(tmp_path: Path):
         package_paths=[str(tmp_path)],
         source_dir=tmp_path,
         settings=ScikitBuildSettings(),
-        use_start=False,
     )
 
     py = files["_editable_skbc_hello.py"].decode()
@@ -710,7 +664,6 @@ def test_editable_inplace_files_namespace_top_level(tmp_path: Path):
         package_paths=[str(tmp_path / "src")],
         source_dir=tmp_path / "build",
         settings=ScikitBuildSettings(),
-        use_start=False,
     )
 
     py = files["_editable_skbc_myns_mypkg.py"].decode()
@@ -730,7 +683,6 @@ def test_editable_inplace_files_bakes_rebuild_flag(tmp_path: Path):
         settings=ScikitBuildSettings(
             editable=EditableSettings(mode="inplace", rebuild=True, verbose=False)
         ),
-        use_start=False,
     )
 
     # install_inplace args: known_packages, search_paths, path, rebuild, verbose,
@@ -757,7 +709,6 @@ def test_editable_redirect_files_absolute_install_dir_no_rebuild(tmp_path: Path)
         packages=[],
         reload_dir=None,
         settings=settings,
-        use_start=False,
     )
     assert "_editable_skbc_pkg.py" in files
 
@@ -779,7 +730,6 @@ def test_editable_redirect_files_absolute_install_dir_with_rebuild(tmp_path: Pat
             packages=[],
             reload_dir=None,
             settings=settings,
-            use_start=False,
         )
 
 
@@ -800,7 +750,6 @@ def test_editable_redirect_files_var_install_dir_with_rebuild(tmp_path: Path):
             packages=[],
             reload_dir=None,
             settings=settings,
-            use_start=False,
         )
 
 
@@ -885,7 +834,6 @@ def test_editable_redirect_files_platlib_var_install_dir_with_rebuild(
         packages=[],
         reload_dir=None,
         settings=settings,
-        use_start=False,
     )
     shim = files["_editable_skbc_pkg.py"].decode()
     # The reduced remainder is passed; the raw selector never reaches the shim.
@@ -917,12 +865,11 @@ def test_editable_redirect_files_rebuild_dir_rebuild(
         settings=ScikitBuildSettings(
             editable=EditableSettings(rebuild=rebuild, rebuild_dir=str(libdir))
         ),
-        use_start=False,
         install_prefix=str(libdir),
     )
 
     shim = files["_editable_skbc_pkg.py"].decode()
-    call = ast.parse(shim.splitlines()[-1]).body[0]
+    call = ast.parse(shim.splitlines()[-1].lstrip()).body[0]
     assert isinstance(call, ast.Expr)
     assert isinstance(call.value, ast.Call)
     assert ast.literal_eval(call.value.args[5]) is expected
@@ -950,7 +897,6 @@ def test_editable_redirect_files_nonplatlib_install_dir_no_rebuild_baked_safe(
         packages=[],
         reload_dir=tmp_path,
         settings=settings,
-        use_start=False,
     )
     shim = files["_editable_skbc_pkg.py"].decode()
     # The install() call's last positional arg is install_dir; it must be None.
@@ -979,7 +925,6 @@ def test_editable_redirect_files_platlib_install_dir_no_rebuild_reduced(
         packages=[],
         reload_dir=tmp_path,
         settings=settings,
-        use_start=False,
     )
     shim = files["_editable_skbc_pkg.py"].decode()
     call = shim.rpartition("install(")[2]
