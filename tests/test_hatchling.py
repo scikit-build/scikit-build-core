@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 import sysconfig
 import tarfile
 import zipfile
@@ -170,8 +169,6 @@ def test_hatchling_editable_wheel(editable_mode: str, tmp_path: Path) -> None:
     wheel = Path(wheel_str).resolve()
     with zipfile.ZipFile(wheel) as f:
         file_names = set(f.namelist())
-        # The hatchling example always discovers a package (src/), so a .pth is
-        # always emitted (in pep829 redirect mode it carries only the paths).
         pth_lines = [
             ln
             for ln in f.read("_editable_skbc_hatchling_example.pth")
@@ -179,17 +176,10 @@ def test_hatchling_editable_wheel(editable_mode: str, tmp_path: Path) -> None:
             .splitlines()
             if ln
         ]
-        start_contents = (
-            f.read("_editable_skbc_hatchling_example.start")
-            if "_editable_skbc_hatchling_example.start" in file_names
-            else None
-        )
+        start_contents = f.read("_editable_skbc_hatchling_example.start")
         wheel_metadata = f.read("hatchling_example-0.1.0.dist-info/WHEEL").decode(
             "utf-8"
         )
-
-    # PEP 829: both modes move the import line into a .start file on 3.15+
-    pep829 = sys.version_info >= (3, 15)
 
     assert "hatchling_example-0.1.0.dist-info/METADATA" in file_names
     assert "_editable_skbc_hatchling_example.pth" in file_names
@@ -201,15 +191,14 @@ def test_hatchling_editable_wheel(editable_mode: str, tmp_path: Path) -> None:
     assert (f"hatchling_example/_core{ext_suffix}" in file_names) == (
         editable_mode == "redirect"
     )
-    if pep829:
-        assert start_contents == "_editable_skbc_hatchling_example:entrypoint".encode(
-            "utf-8-sig"
-        )
-        # The .pth keeps only the path entries, no import line
-        assert Path(pth_lines[0]).resolve().samefile(Path("src").resolve())
-    else:
-        assert start_contents is None
-        assert pth_lines[0] == "import _editable_skbc_hatchling_example"
+    assert start_contents == "_editable_skbc_hatchling_example:entrypoint".encode(
+        "utf-8-sig"
+    )
+    assert (
+        pth_lines[0]
+        == "import _editable_skbc_hatchling_example; _editable_skbc_hatchling_example.entrypoint()"
+    )
+    assert Path(pth_lines[1]).resolve().samefile(Path("src").resolve())
 
 
 @pytest.mark.compile
