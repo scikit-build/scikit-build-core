@@ -8,7 +8,6 @@ __lazy_modules__ = {
 }
 
 import os
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -58,16 +57,8 @@ def editable_redirect(
     build_options: Sequence[str],
     install_options: Sequence[str],
     install_dir: str | None,
-    as_entrypoint: bool = False,
 ) -> str:
-    """
-    Prepare the contents of the _editable_redirect.py file.
-
-    If ``as_entrypoint`` is set, the install call is wrapped in a zero-argument
-    ``entrypoint()`` function (for PEP 829 ``.start`` files) rather than being
-    invoked at module import time (for the legacy ``.pth`` ``import`` line).
-    """
-
+    """Prepare the redirect shim with its PEP 829 entry point."""
     editable_py = resources / "_editable_redirect.py"
     editable_txt: str = editable_py.read_text(encoding="utf-8")
 
@@ -84,10 +75,7 @@ def editable_redirect(
         install_dir,
     )
     arguments_str = ", ".join(repr(x) for x in arguments)
-    if as_entrypoint:
-        editable_txt += f"\n\ndef entrypoint() -> None:\n    install({arguments_str})\n"
-    else:
-        editable_txt += f"\n\ninstall({arguments_str})\n"
+    editable_txt += f"\n\ndef entrypoint() -> None:\n    install({arguments_str})\n"
     return editable_txt
 
 
@@ -101,17 +89,10 @@ def editable_redirect_files(
     packages: Iterable[str],
     reload_dir: Path | None,
     settings: ScikitBuildSettings,
-    use_start: bool | None = None,
     install_prefix: str | None = None,
 ) -> dict[str, bytes]:
     """
     Build the editable redirect files for a package.
-
-    On Python 3.15+ (PEP 829), the ``import`` line that runs the redirect is
-    moved out of the ``.pth`` file (where it is deprecated) into a ``.start``
-    file, and the ``.pth`` keeps only the ``sys.path`` entries. ``use_start``
-    overrides this auto-detection (used by tests); leave it ``None`` to select
-    based on the running interpreter.
 
     ``install_prefix`` selects where the redirect looks for CMake-installed
     files. When ``None`` (the default), they are recorded relative to the
@@ -121,8 +102,6 @@ def editable_redirect_files(
     search locations are absolute, and ``install_prefix`` is the
     ``cmake --install --prefix`` used on rebuild.
     """
-    if use_start is None:
-        use_start = sys.version_info >= (3, 15)
     external_install = install_prefix is not None
     mapping_entries = _scan_mapping(mapping, libdir)
     installed_entries = _scan_installed(libdir)
@@ -159,26 +138,19 @@ def editable_redirect_files(
         build_options=build_options,
         install_options=install_options,
         install_dir=install_dir,
-        as_entrypoint=use_start,
     )
-    package_paths = tuple(packages)
-    files = {f"_editable_skbc_{name}.py": editable_txt.encode()}
-    if use_start:
-        # PEP 829: the import callable lives in a UTF-8-sig encoded .start file,
-        # and the .pth carries only sys.path entries (if any).
-        files[f"_editable_skbc_{name}.start"] = (
-            f"_editable_skbc_{name}:entrypoint".encode("utf-8-sig")
-        )
-        if package_paths:
-            files[f"_editable_skbc_{name}.pth"] = "\n".join(
-                [*package_paths, ""]
-            ).encode()
-    else:
-        pth_import_paths = "\n".join(
-            [f"import _editable_skbc_{name}", *package_paths, ""]
-        )
-        files[f"_editable_skbc_{name}.pth"] = pth_import_paths.encode()
-    return files
+    return _startup_files(name, editable_txt, packages)
+
+
+def _startup_files(name: str, shim: str, paths: Iterable[str]) -> dict[str, bytes]:
+    # PEP 829 suppresses the matching .pth import on Python 3.15+.
+    module = f"_editable_skbc_{name}"
+    legacy = f"import {module}; {module}.entrypoint()"
+    return {
+        f"{module}.py": shim.encode(),
+        f"{module}.start": f"{module}:entrypoint".encode("utf-8-sig"),
+        f"{module}.pth": "\n".join([legacy, *paths, ""]).encode(),
+    }
 
 
 def editable_inplace(
@@ -189,14 +161,11 @@ def editable_inplace(
     rebuild: bool,
     verbose: bool,
     build_options: Sequence[str],
-    as_entrypoint: bool = False,
 ) -> str:
     """
     Prepare the contents of the inplace editable shim.
 
-    Like :func:`editable_redirect` but appends an ``install_inplace(...)`` call
-    (or an ``entrypoint()`` wrapper for PEP 829 ``.start`` files). The finder it
-    installs leaves import resolution to Python and only adds
+    The entry point installs a finder that leaves import resolution to Python and adds
     ``module.__loader__.rebuild()`` to the inplace-built packages.
     """
     editable_py = resources / "_editable_redirect.py"
@@ -211,12 +180,9 @@ def editable_inplace(
         list(build_options),
     )
     arguments_str = ", ".join(repr(x) for x in arguments)
-    if as_entrypoint:
-        editable_txt += (
-            f"\n\ndef entrypoint() -> None:\n    install_inplace({arguments_str})\n"
-        )
-    else:
-        editable_txt += f"\n\ninstall_inplace({arguments_str})\n"
+    editable_txt += (
+        f"\n\ndef entrypoint() -> None:\n    install_inplace({arguments_str})\n"
+    )
     return editable_txt
 
 
@@ -228,7 +194,6 @@ def editable_inplace_files(
     source_dir: Path | None,
     build_options: Sequence[str] = (),
     settings: ScikitBuildSettings,
-    use_start: bool | None = None,
 ) -> dict[str, bytes]:
     """
     Build the inplace editable files for a package.
@@ -236,10 +201,8 @@ def editable_inplace_files(
     Emits a shim that installs a finder exposing ``module.__loader__.rebuild()``
     (and, when :confval:`editable.rebuild` is on, rebuilds on first import), plus
     a ``.pth`` adding the package source directories to ``sys.path``. Mirrors the
-    file/``use_start`` layout of :func:`editable_redirect_files`.
+    startup files of :func:`editable_redirect_files`.
     """
-    if use_start is None:
-        use_start = sys.version_info >= (3, 15)
     # The importable top-level name is the first component of the package key
     # with any module suffix stripped -- a nested namespace package
     # (``myns/mypkg``) is imported as ``myns`` (not the leaf ``mypkg``), a plain
@@ -254,25 +217,8 @@ def editable_inplace_files(
         rebuild=settings.editable.rebuild_on_import,
         verbose=settings.editable.verbose,
         build_options=build_options,
-        as_entrypoint=use_start,
     )
-    package_lines = list(package_paths)
-    files = {f"_editable_skbc_{name}.py": editable_txt.encode()}
-    if use_start:
-        # PEP 829: the import callable lives in a UTF-8-sig encoded .start file,
-        # and the .pth carries only sys.path entries (if any).
-        files[f"_editable_skbc_{name}.start"] = (
-            f"_editable_skbc_{name}:entrypoint".encode("utf-8-sig")
-        )
-        if package_lines:
-            files[f"_editable_skbc_{name}.pth"] = "\n".join(
-                [*package_lines, ""]
-            ).encode()
-    else:
-        files[f"_editable_skbc_{name}.pth"] = "\n".join(
-            [f"import _editable_skbc_{name}", *package_lines, ""]
-        ).encode()
-    return files
+    return _startup_files(name, editable_txt, package_paths)
 
 
 def get_packages(
