@@ -137,21 +137,12 @@ jobs:
           - python-version: "3.15"
             runs-on: ubuntu-latest
             cmake-version: "4.5.x"
-          - python-version: "pypy-3.10"
-            runs-on: macos-latest
-            cmake-version: "4.1.x"
-          - python-version: "3.14t"
-            runs-on: macos-latest
-            cmake-version: "4.2.x"
           - python-version: "3.15t"
             runs-on: macos-latest
             cmake-version: "4.2.x"
           - python-version: "3.10"
             runs-on: macos-latest
             cmake-version: "3.21.x"
-          - python-version: "3.10"
-            runs-on: macos-15-intel
-            cmake-version: "3.18.x"
           - python-version: "3.12"
             runs-on: macos-15-intel
             cmake-version: "3.29.x"
@@ -271,6 +262,10 @@ jobs:
         # windows-latest/windows-2025 are migrating to VS 2026 by default
         # (https://github.com/actions/runner-images/issues/14017).
         runs-on: [ubuntu-latest, macos-15-intel, windows-2022]
+        # GitHub limits concurrent macOS jobs, so keep the macOS job count low.
+        exclude:
+          - python-version: "3.11"
+            runs-on: macos-15-intel
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
