@@ -40,7 +40,7 @@ from typing import Any, Literal
 
 import pathspec
 from packaging.requirements import Requirement
-from packaging.tags import Tag
+from packaging.tags import parse_tag
 from packaging.utils import canonicalize_name
 
 from .._compat import tomllib
@@ -365,7 +365,9 @@ def _build_wheel_impl_impl(
 
     override_wheel_tags = None
     if settings.wheel.tags:
-        override_wheel_tags = {Tag(*tag.split("-")) for tag in settings.wheel.tags}
+        override_wheel_tags = {
+            tag for spec in settings.wheel.tags for tag in parse_tag(spec)
+        }
 
     with tempfile.TemporaryDirectory() as tmpdir:
         build_tmp_folder = Path(tmpdir)
