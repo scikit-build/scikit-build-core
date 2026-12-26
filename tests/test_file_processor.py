@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 from typing import Literal
 
+import pathspec
 import pytest
 
 from scikit_build_core.build._file_processor import (
@@ -551,6 +552,45 @@ def test_nested_gitignore(
     # Test that include can override nested gitignore
     result = set(each_unignored_file(Path(), include=["src/utils.py"], mode=mode))
     assert result == expected | {Path("src/utils.py")}
+
+
+@pytest.mark.parametrize("rules", ["*\n!*/\n!*.py\n", "/*\n!/src/\n*.o\n"])
+@pytest.mark.parametrize("source", ["gitignore", "exclude"])
+def test_reincluded_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: Literal["default", "classic", "manual"],
+    rules: str,
+    source: str,
+) -> None:
+    """
+    An allowlist re-includes directories with a rule that ends with a slash.
+    """
+    monkeypatch.chdir(tmp_path)
+    list(_mk_files(tmp_path, "src/main.py\nsrc/pkg/mod.py\nsrc/pkg/mod.o\ndata.txt"))
+    exclude = rules.splitlines()
+    if source == "gitignore":
+        tmp_path.joinpath(".gitignore").write_text(rules)
+        exclude = []
+
+    result = set(each_unignored_file(Path(), exclude=exclude, mode=mode))
+    if source == "gitignore" and mode == "manual":
+        assert Path("data.txt") in result
+    else:
+        assert result == {Path("src/main.py"), Path("src/pkg/mod.py")}
+
+
+@pytest.mark.skipif(
+    pathspec.__version__.startswith("0."), reason="pathspec 0.x re-includes src/out"
+)
+def test_reincluded_parent_keeps_ignored_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    list(_mk_files(tmp_path, "src/main.py\nsrc/out/main.so"))
+    exclude = ["out", "/*", "!/src"]
+    result = set(each_unignored_file(Path(), exclude=exclude, mode="default"))
+    assert result == {Path("src/main.py")}
 
 
 def test_build_dir_exclusion(

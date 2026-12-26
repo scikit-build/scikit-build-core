@@ -371,6 +371,25 @@ def _ignored_boundaries(
     return ignored
 
 
+def _reincludes_directory(spec: pathspec.GitIgnoreSpec, path: Path) -> bool:
+    """
+    True if the last rule for this directory is a negated one, such as ``!*/``
+    or ``!/src/``. ``check_file`` does not apply a rule with a trailing slash to
+    the directory itself. A rule that only matches a parent is skipped.
+    """
+    for pattern in reversed(spec.patterns):
+        if (
+            pattern.include is not None
+            and pattern.match_file(f"{path.as_posix()}/")
+            and (
+                pattern.match_file(f"{path.name}/")
+                or not pattern.match_file(f"{path.parent.as_posix()}/")
+            )
+        ):
+            return not pattern.include
+    return False
+
+
 def match_path(
     p: Path,
     include_spec: pathspec.GitIgnoreSpec,
@@ -433,7 +452,9 @@ def match_path(
         return False
 
     # Always exclude something excluded
-    if (c := user_exclude_spec.check_file(p)).include:
+    if (c := user_exclude_spec.check_file(p)).include and not (
+        is_path and _reincludes_directory(user_exclude_spec, p)
+    ):
         assert c.index is not None
         logger.debug(
             "Excluding {} {} because it is explicitly excluded by the user with {!r}.",
@@ -456,7 +477,10 @@ def match_path(
 
     # Ignore files of this repository, nearest first
     for np, nex in repo_ignores:
-        if (c := nex.check_file(p.relative_to(np))).include:
+        rel_path = p.relative_to(np)
+        if (c := nex.check_file(rel_path)).include and not (
+            is_path and _reincludes_directory(nex, rel_path)
+        ):
             assert c.index is not None
             logger.debug(
                 "Excluding {} {} because it is explicitly excluded by the ignore file in {} with {!r}.",
