@@ -106,9 +106,9 @@ def iter_package_files(
             build_dir=build_dir,
             mode=mode,
         ):
-            rel_path = filepath.relative_to(source_dir)
-            if not exclude_spec.match_file(rel_path):
-                yield filepath, package_dir / rel_path
+            target = package_dir / filepath.relative_to(source_dir)
+            if not exclude_spec.match_file(target):
+                yield filepath, target
 
 
 def packages_to_file_mapping(

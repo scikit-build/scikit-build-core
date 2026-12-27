@@ -199,6 +199,44 @@ def test_dynamic_import_names_wheel_exclude_single_file(chdir_tmp: Path) -> None
     assert metadata.get_all("Import-Namespace") == ["ns"]
 
 
+@pytest.mark.parametrize("editable", [False, True], ids=["wheel", "editable"])
+@pytest.mark.parametrize(
+    ("exclude", "expected_names", "expected_files"),
+    [
+        ('["/mod.py"]', ["ns.mod", "ns.sub", "pkg"], True),
+        ('["ns/mod.py"]', ["mod", "ns.sub", "pkg"], False),
+        ('["mod.py", "!ns/mod.py"]', ["ns.mod", "ns.sub", "pkg"], True),
+    ],
+    ids=["root-anchored", "wheel-path", "reincluded"],
+)
+def test_dynamic_import_names_wheel_exclude_paths(
+    chdir_tmp: Path,
+    editable: bool,
+    exclude: str,
+    expected_names: list[str],
+    expected_files: bool,
+) -> None:
+    make_pkg(chdir_tmp, '["import-names", "import-namespaces"]')
+    (chdir_tmp / "src/mod.py").touch()
+    pyproject = chdir_tmp / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text().replace(
+            '"src/ns"]', f'"src/ns", "src/mod.py"]\nwheel.exclude = {exclude}'
+        )
+    )
+    dist = chdir_tmp / "dist"
+    out = (build_editable if editable else build_wheel)(str(dist))
+
+    if not editable:
+        with zipfile.ZipFile(dist / out) as zf:
+            assert ("ns/mod.py" in zf.namelist()) == expected_files
+            assert ("mod.py" in zf.namelist()) == ("mod" in expected_names)
+
+    metadata = read_metadata(dist)
+    assert metadata.get_all("Import-Name") == expected_names
+    assert metadata.get_all("Import-Namespace") == ["ns"]
+
+
 def test_dynamic_import_names_plugin(chdir_tmp: Path) -> None:
     make_pkg(chdir_tmp, '["import-names", "import-namespaces"]')
     (chdir_tmp / "plugins_import_names").mkdir()
