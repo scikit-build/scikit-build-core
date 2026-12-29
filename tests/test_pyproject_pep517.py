@@ -465,6 +465,20 @@ def test_pep639_license_files_wheel(tmp_path: Path):
     assert "nested/more/LICENSE2.txt" in metadata
 
 
+@pytest.mark.parametrize("package", ["pep639_pure"], indirect=True)
+@pytest.mark.usefixtures("package")
+def test_wheel_tags_compressed_tag_set(tmp_path: Path):
+    dist = tmp_path / "dist"
+    out = build_wheel(str(dist), {"wheel.tags": "py2.py3-none-any"})
+    assert out == "pep639_pure-0.1.0-py2.py3-none-any.whl"
+
+    with zipfile.ZipFile(dist / out) as zf:
+        wheel_info = zf.read("pep639_pure-0.1.0.dist-info/WHEEL").decode("utf-8")
+
+    tags = [x for x in wheel_info.splitlines() if x.startswith("Tag:")]
+    assert tags == ["Tag: py2-none-any", "Tag: py3-none-any"]
+
+
 def test_pep639_license_files_optout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """
     An explicit ``license-files = []`` opts out of shipping license files, even
