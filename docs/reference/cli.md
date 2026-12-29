@@ -1,7 +1,7 @@
 # CLI Reference
 
-Scikit-build-core has a few integrated CLI tools, useful for scaffolding a
-project and investigating your environment.
+Scikit-build-core has a few integrated CLI tools for scaffolding projects,
+rebuilding editable installs, and inspecting your environment.
 
 These are available through the `scikit-build` command (also runnable as
 `python -m scikit_build_core`), with the modules exposed as subcommands.
@@ -87,6 +87,24 @@ Example:
 ```{program-output} scikit-build file-api reply --help
 
 ```
+
+## Rebuilding editable installs
+
+```{program-output} scikit-build rebuild --help
+
+```
+
+Run this command in the environment where you installed the packages. Pass
+top-level Python import names in build order. For example, if `my_app` depends
+on headers from `my_lib`, rebuild the library first:
+
+```console
+$ scikit-build rebuild my_lib my_app
+```
+
+The command looks up each module's editable loader without importing the module.
+It stops at the first failure. See {ref}`triggering-a-rebuild-manually` for the
+build directory requirements and the equivalent Python API.
 
 ## Settings tools
 

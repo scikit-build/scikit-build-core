@@ -117,7 +117,16 @@ You don't have to enable `editable.rebuild` to rebuild on demand. Both editable
 modes install a loader that exposes a `rebuild()` method. Rebuild _before_ the
 first import: once Python loads a compiled extension it cannot unload it, so a
 rebuild after import only takes effect in a new process.
-`importlib.util.find_spec()` reaches the loader without importing the module:
+
+From the command line, pass one or more top-level Python import names in the
+order you want to rebuild them:
+
+```console
+$ scikit-build rebuild some_package another_package
+```
+
+From Python, `importlib.util.find_spec()` reaches the loader without importing
+the module:
 
 ```python
 import importlib.util

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import re
+import sys
 
 import pytest
 
 from scikit_build_core.__main__ import main
+from scikit_build_core.resources._editable_redirect import ScikitBuildInplaceFinder
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -18,6 +20,69 @@ def test_cli_no_args(capsys: pytest.CaptureFixture[str]) -> None:
     assert "scikit-build builder" in out
     assert "scikit-build file-api" in out
     assert "scikit-build init" in out
+    assert "scikit-build rebuild" in out
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+@pytest.mark.parametrize("fail", [False, True])
+def test_cli_rebuild(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    automatic: bool,
+    fail: bool,
+) -> None:
+    calls: list[str] = []
+    names = ["pkg_base", "pkg_app"]
+
+    def rebuild(finder: ScikitBuildInplaceFinder) -> None:
+        calls.extend(finder.known_packages)
+        if fail:
+            msg = "build failed"
+            raise RuntimeError(msg)
+
+    monkeypatch.setattr(ScikitBuildInplaceFinder, "rebuild", rebuild)
+    finders = []
+    for name in names:
+        (tmp_path / f"{name}.py").write_text("raise AssertionError('imported')")
+        finder = ScikitBuildInplaceFinder(
+            known_packages=[name],
+            search_paths=[str(tmp_path)],
+            path=str(tmp_path),
+            rebuild=automatic,
+            verbose=False,
+            build_options=[],
+        )
+        finders.append(finder)
+    monkeypatch.setattr(sys, "meta_path", [*finders, *sys.meta_path])
+
+    if fail:
+        with pytest.raises(SystemExit) as exc:
+            main(["rebuild", *names])
+        assert exc.value.code
+        assert "Failed to rebuild 'pkg_base': build failed" in capsys.readouterr().err
+        assert calls == names[:1]
+    else:
+        main(["rebuild", *names])
+        assert calls == names
+
+
+@pytest.mark.parametrize(
+    ("modules", "message"),
+    [
+        ([], "MODULE"),
+        (["missing_skbuild_module"], "No module named 'missing_skbuild_module'"),
+        (["sys"], "Module 'sys' does not support rebuilding"),
+        (["pkg.child"], "top-level module name"),
+    ],
+)
+def test_cli_rebuild_errors(
+    modules: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["rebuild", *modules])
+    assert exc.value.code
+    assert message in capsys.readouterr().err
 
 
 def test_cli_builder(capsys: pytest.CaptureFixture[str]) -> None:

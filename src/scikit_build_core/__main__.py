@@ -4,7 +4,7 @@ __lazy_modules__ = {"argparse", "scikit_build_core._logging"}
 
 import argparse
 
-from scikit_build_core._logging import rich_print
+from scikit_build_core._logging import rich_error, rich_print
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -31,10 +31,35 @@ def main_info(_args: argparse.Namespace | None = None, /) -> None:
     rich_print("  scikit-build file-api query      {green}Request CMake file API")
     rich_print("  scikit-build file-api reply      {green}Process CMake file API")
     rich_print("  scikit-build init                {green}Generate a starter project")
+    rich_print("  scikit-build rebuild             {green}Rebuild editable installs")
     rich_print(
         "  scikit-build settings list       {green}List the supported config-settings"
     )
     rich_print()
+
+
+def main_rebuild(args: argparse.Namespace, /) -> None:
+    import importlib.util
+    import subprocess
+
+    for name in args.modules:
+        # Looking up a dotted name would import its parent package.
+        if "." in name:
+            rich_error("Expected a top-level module name, got {name!r}", name=name)
+        try:
+            spec = importlib.util.find_spec(name)
+            if spec is None:
+                rich_error("No module named {name!r}", name=name)
+            rebuild = getattr(spec.loader, "rebuild", None)
+            if not callable(rebuild):
+                rich_error("Module {name!r} does not support rebuilding", name=name)
+
+            # With rebuild-on-import, find_spec itself can trigger the build.
+            finder = getattr(spec.loader, "_skbuild_finder", None)
+            if not getattr(finder, "rebuilt", False):
+                rebuild()
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            rich_error("Failed to rebuild {name!r}: {error}", name=name, error=exc)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -83,6 +108,17 @@ def main(argv: Sequence[str] | None = None) -> None:
         allow_abbrev=False,
     )
     init_main.populate_parser(init_parser)
+
+    rebuild_parser = subparsers.add_parser(
+        "rebuild",
+        help="Rebuild editable installs",
+        description="Rebuild editable installs in the given order, stopping on failure.",
+        allow_abbrev=False,
+    )
+    rebuild_parser.add_argument(
+        "modules", metavar="MODULE", nargs="+", help="Top-level Python import name"
+    )
+    rebuild_parser.set_defaults(func=main_rebuild)
 
     settings_parser = subparsers.add_parser(
         "settings",

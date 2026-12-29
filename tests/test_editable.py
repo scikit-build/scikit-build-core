@@ -241,6 +241,11 @@ def test_editable_rebuild_dir(isolated, isolate, rebuild):
     assert resolved.splitlines()[-1] == str(c_module.resolve())
     assert str(isolated.platlib) not in resolved
 
+    out = isolated.run(
+        "python", "-m", "scikit_build_core", "rebuild", "simplest", capture=True
+    )
+    assert out.count("Running cmake --build & --install") == 1
+
 
 @pytest.mark.compile
 @pytest.mark.configure
