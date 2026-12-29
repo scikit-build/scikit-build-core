@@ -237,6 +237,48 @@ def test_dynamic_import_names_wheel_exclude_paths(
     assert metadata.get_all("Import-Namespace") == ["ns"]
 
 
+@pytest.mark.parametrize("editable", [False, True], ids=["wheel", "editable"])
+@pytest.mark.parametrize(
+    ("force_include", "expected_names"),
+    [
+        ('{"gen/mod.py" = "ns/mod.py"}', ["ns.mod", "ns.sub", "pkg"]),
+        ('{"gen" = "ns"}', ["ns.extra", "ns.sub", "pkg"]),
+        ('{"gen/mod.py" = "${SKBUILD_DATA_DIR}/ns/mod.py"}', ["ns.sub", "pkg"]),
+    ],
+    ids=["file", "directory", "data-tree"],
+)
+def test_dynamic_import_names_force_include(
+    chdir_tmp: Path, editable: bool, force_include: str, expected_names: list[str]
+) -> None:
+    make_pkg(chdir_tmp, '["import-names", "import-namespaces"]')
+    (chdir_tmp / "gen").mkdir()
+    (chdir_tmp / "gen/mod.py").touch()
+    (chdir_tmp / "gen/extra.py").touch()
+    with (chdir_tmp / "pyproject.toml").open("a") as f:
+        f.write(
+            f'wheel.exclude = ["ns/mod.py"]\nwheel.force-include = {force_include}\n'
+        )
+    dist = chdir_tmp / "dist"
+    (build_editable if editable else build_wheel)(str(dist))
+
+    metadata = read_metadata(dist)
+    assert metadata.get_all("Import-Name") == expected_names
+    assert metadata.get_all("Import-Namespace") == ["ns"]
+
+
+def test_dynamic_import_names_force_include_missing_source(chdir_tmp: Path) -> None:
+    # The source may be a CMake output that does not exist yet.
+    make_pkg(chdir_tmp, '["import-names", "import-namespaces"]')
+    with (chdir_tmp / "pyproject.toml").open("a") as f:
+        f.write('wheel.force-include = {"build/gen.py" = "gen.py"}\n')
+    out = prepare_metadata_for_build_wheel(str(chdir_tmp / "meta"))
+
+    metadata = email.parser.BytesParser().parsebytes(
+        (chdir_tmp / "meta" / out / "METADATA").read_bytes()
+    )
+    assert metadata.get_all("Import-Name") == ["gen", "ns.mod", "ns.sub", "pkg"]
+
+
 def test_dynamic_import_names_plugin(chdir_tmp: Path) -> None:
     make_pkg(chdir_tmp, '["import-names", "import-namespaces"]')
     (chdir_tmp / "plugins_import_names").mkdir()

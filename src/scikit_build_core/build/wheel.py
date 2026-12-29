@@ -64,6 +64,7 @@ from ._pathutil import (
     packages_to_file_mapping,
     resolve_from_sdist_force_include,
     resolve_wheel_tree,
+    uses_package_relative_exclude,
 )
 from ._scripts import process_script_dir
 from ._wheelfile import WheelMetadata, WheelWriter
@@ -573,14 +574,21 @@ def _build_wheel_impl_impl(
             name=metadata.name,
         )
         assert settings.sdist.inclusion_mode is not None
+        package_relative_exclude = uses_package_relative_exclude(settings)
+        # WheelWriter.build applies wheel.exclude to the wheel paths itself, and
+        # needs the excluded sources to resolve staged symlinks to them.
+        target_exclude = (
+            settings.wheel.exclude if editable or package_relative_exclude else []
+        )
         mapping = packages_to_file_mapping(
             packages=packages,
             platlib_dir=targetlib_dir,
             include=settings.sdist.include,
             src_exclude=settings.sdist.exclude,
-            target_exclude=settings.wheel.exclude,
+            target_exclude=target_exclude,
             build_dir=settings.build_dir,
             mode=settings.sdist.inclusion_mode,
+            package_relative_exclude=package_relative_exclude,
         )
 
         # Force-include into staging so entries override package sources and
