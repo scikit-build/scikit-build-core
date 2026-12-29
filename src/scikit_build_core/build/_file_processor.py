@@ -371,23 +371,59 @@ def _ignored_boundaries(
     return ignored
 
 
-def _reincludes_directory(spec: pathspec.GitIgnoreSpec, path: Path) -> bool:
+def _matches_directory(
+    pattern: pathspec.Pattern, path: Path, *, is_symlink: bool
+) -> bool:
     """
-    True if the last rule for this directory is a negated one, such as ``!*/``
-    or ``!/src/``. ``check_file`` does not apply a rule with a trailing slash to
-    the directory itself. A rule that only matches a parent is skipped.
+    True if a rule matches this directory itself, not only one of its parents
+    or its contents. Like git, a rule with a trailing slash does not match a
+    symlink.
     """
-    for pattern in reversed(spec.patterns):
-        if (
-            pattern.include is not None
-            and pattern.match_file(f"{path.as_posix()}/")
-            and (
-                pattern.match_file(f"{path.name}/")
-                or not pattern.match_file(f"{path.parent.as_posix()}/")
-            )
-        ):
-            return not pattern.include
-    return False
+    dirstr = f"{path.as_posix()}/"
+    if pattern.include is None or not (result := pattern.match_file(dirstr)):
+        return False
+    text = str(getattr(pattern, "pattern", "")).strip()
+    if is_symlink and text.endswith("/"):
+        return False
+    text = text.lstrip("!").rstrip("/")
+    if text in {"*", "**", "/**", "**/*", "/**/*"}:
+        return True
+    if text.endswith("/**"):
+        # Matches everything below its base, but not the base.
+        return len(path.parts) > 1 and bool(
+            pattern.match_file(f"{path.parent.as_posix()}/")
+        )
+    # pathspec marks the slash that follows the matched directory.
+    match = result.match
+    if match.groupdict().get("ps_d") is None:
+        return True
+    return bool(match.end("ps_d") == len(dirstr))
+
+
+def _excluding_rule(
+    spec: pathspec.GitIgnoreSpec, base: Path, path: Path, *, is_path: bool
+) -> str | None:
+    """
+    The rule in ``spec`` that excludes ``path`` (relative to ``base``), if any.
+
+    ``check_file`` does not apply a rule with a trailing slash to a directory
+    itself, and lets a rule for a parent override a rule for the directory. So
+    for a directory, use the last rule that matches it, or else the last rule
+    that matches its nearest parent.
+    """
+    if not is_path:
+        index = (c := spec.check_file(path)).index
+        return (
+            str(spec.patterns[index].pattern)
+            if c.include and index is not None
+            else None
+        )
+    for directory in (path, *path.parents[:-1]):
+        is_symlink = (base / directory).is_symlink()
+        for pattern in reversed(spec.patterns):
+            if _matches_directory(pattern, directory, is_symlink=is_symlink):
+                return str(pattern.pattern) if pattern.include else None
+    return None
 
 
 def match_path(
@@ -452,15 +488,13 @@ def match_path(
         return False
 
     # Always exclude something excluded
-    if (c := user_exclude_spec.check_file(p)).include and not (
-        is_path and _reincludes_directory(user_exclude_spec, p)
-    ):
-        assert c.index is not None
+    rule = _excluding_rule(user_exclude_spec, Path(), p, is_path=is_path)
+    if rule is not None:
         logger.debug(
             "Excluding {} {} because it is explicitly excluded by the user with {!r}.",
             ptype,
             p,
-            user_exclude_spec.patterns[c.index].pattern,
+            rule,
         )
         return False
 
@@ -477,17 +511,14 @@ def match_path(
 
     # Ignore files of this repository, nearest first
     for np, nex in repo_ignores:
-        rel_path = p.relative_to(np)
-        if (c := nex.check_file(rel_path)).include and not (
-            is_path and _reincludes_directory(nex, rel_path)
-        ):
-            assert c.index is not None
+        rule = _excluding_rule(nex, np, p.relative_to(np), is_path=is_path)
+        if rule is not None:
             logger.debug(
                 "Excluding {} {} because it is explicitly excluded by the ignore file in {} with {!r}.",
                 ptype,
                 p,
                 np,
-                nex.patterns[c.index].pattern,
+                rule,
             )
             return False
 

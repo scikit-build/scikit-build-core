@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
 import threading
 from pathlib import Path
 from typing import Literal
 
-import pathspec
 import pytest
 
 from scikit_build_core.build._file_processor import (
@@ -580,9 +581,6 @@ def test_reincluded_directory(
         assert result == {Path("src/main.py"), Path("src/pkg/mod.py")}
 
 
-@pytest.mark.skipif(
-    pathspec.__version__.startswith("0."), reason="pathspec 0.x re-includes src/out"
-)
 def test_reincluded_parent_keeps_ignored_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -590,6 +588,78 @@ def test_reincluded_parent_keeps_ignored_directory(
     list(_mk_files(tmp_path, "src/main.py\nsrc/out/main.so"))
     exclude = ["out", "/*", "!/src"]
     result = set(each_unignored_file(Path(), exclude=exclude, mode="default"))
+    assert result == {Path("src/main.py")}
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.parametrize("source", ["gitignore", "exclude"])
+@pytest.mark.parametrize(
+    "rules",
+    [
+        pytest.param("src/*\n!/*/", id="anchored-glob"),
+        pytest.param("src/*\n!/src", id="anchored-name"),
+        pytest.param("out\n/*\n!/*/", id="unanchored-then-anchored"),
+        pytest.param("src/pkg/\n!src/pkg/deep/", id="child-of-ignored"),
+        pytest.param("out/\n/*\n!/src/", id="trailing-slash-ignored"),
+        pytest.param("/*\n!src/**", id="contents"),
+        pytest.param("*\n!src/**/\n!*.py", id="contents-directories"),
+        pytest.param("/*\n!/src/\nsrc/**\n!src/**/\n!*.py", id="below-contents"),
+        pytest.param("*\n!*/\n!*.py", id="allowlist"),
+        pytest.param("*\n!**/*/\n!*.py", id="allowlist-double-star"),
+    ],
+)
+def test_directory_rules_match_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rules: str, source: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    list(
+        _mk_files(
+            tmp_path,
+            "top.py\nout/a.py\nsrc/main.py\nsrc/out/a.py\nsrc/src/b.py\n"
+            "src/pkg/mod.py\nsrc/pkg/mod.o\nsrc/pkg/deep/x.py\nsrc/pkg/out/q.py",
+        )
+    )
+    subprocess.run(["git", "init", "-q"], check=True)
+    gitignore = tmp_path / ".gitignore"
+    gitignore.write_text(rules)
+    git_files = subprocess.run(
+        ["git", "-c", "core.excludesFile=", "ls-files", "-co", "--exclude-standard"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    exclude = []
+    if source == "exclude":
+        gitignore.unlink()
+        exclude = rules.splitlines()
+
+    result = set(each_unignored_file(Path(), exclude=exclude, mode="default"))
+    ignore = {Path(".gitignore")}
+    assert result - ignore == {Path(f) for f in git_files} - ignore
+
+
+@pytest.mark.skipif(
+    sys.platform.startswith("win"), reason="symlinks may need privileges"
+)
+@pytest.mark.parametrize("resolve_symlinks", ["all", "external"])
+def test_trailing_slash_does_not_reinclude_symlink(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    resolve_symlinks: Literal["all", "external"],
+) -> None:
+    """Git applies a rule with a trailing slash only to real directories."""
+    project = tmp_path / "project"
+    project.mkdir()
+    list(_mk_files(tmp_path, "project/src/main.py\next/secret.py"))
+    project.joinpath("extlink").symlink_to("../ext", target_is_directory=True)
+    monkeypatch.chdir(project)
+
+    exclude = ["*", "!*/", "!*.py"]
+    result = set(
+        each_unignored_file(
+            Path(), exclude=exclude, mode="default", resolve_symlinks=resolve_symlinks
+        )
+    )
     assert result == {Path("src/main.py")}
 
 
