@@ -505,3 +505,47 @@ def test_pep639_license_files_optout(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     assert not any("dist-info/licenses/" in n for n in names)
     assert "License-File:" not in metadata
+
+
+def test_pep517_sdist_from_unpacked_sdist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Files that an unpacked SDist already has are replaced, not duplicated."""
+    monkeypatch.chdir(tmp_path)
+    Path("pyproject.toml").write_text(
+        inspect.cleandoc(
+            """
+            [build-system]
+            requires = ["scikit-build-core"]
+            build-backend = "scikit_build_core.build"
+
+            [project]
+            name = "pkg"
+            version = "0.1.0"
+
+            [tool.scikit-build]
+            sdist.force-include = {"a.txt" = "b.txt"}
+            """
+        ),
+        encoding="utf-8",
+    )
+    Path("a.txt").write_text("new", encoding="utf-8")
+    Path("b.txt").write_text("stale", encoding="utf-8")
+    Path("PKG-INFO").write_text("stale", encoding="utf-8")
+    Path("src").mkdir()
+    Path("src/PKG-INFO").write_text("unrelated", encoding="utf-8")
+
+    out = build_sdist("dist")
+
+    with tarfile.open(Path("dist") / out) as f:
+        assert sorted(f.getnames()) == [
+            f"pkg-0.1.0/{x}"
+            for x in ("PKG-INFO", "a.txt", "b.txt", "pyproject.toml", "src/PKG-INFO")
+        ]
+        contents = {}
+        for name in ("PKG-INFO", "b.txt"):
+            member = f.extractfile(f"pkg-0.1.0/{name}")
+            assert member
+            contents[name] = member.read()
+    assert contents["b.txt"] == b"new"
+    assert b"Version: 0.1.0" in contents["PKG-INFO"]
