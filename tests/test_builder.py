@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import platform
 import pprint
+import shutil
 import sys
 import sysconfig
 import typing
@@ -190,6 +191,129 @@ def test_macos_version_cmake_osx_deployment_target(
 
 def test_get_python_include_dir():
     assert get_python_include_dir().is_dir()
+
+
+@pytest.mark.parametrize("override", [None, "", "staged include"])
+def test_get_python_include_dir_env(tmp_path, monkeypatch, override):
+    default_include = Path(sysconfig.get_path("include"))
+    # An explicit environment must not fall back to the process environment.
+    monkeypatch.setenv("PYTHON_INCLUDE_DIR", str(tmp_path / "host include"))
+    env = {} if override is None else {"PYTHON_INCLUDE_DIR": override}
+    expected = Path(override) if override else default_include
+    assert get_python_include_dir(env) == expected
+
+
+def test_get_python_include_dir_process_env(tmp_path, monkeypatch):
+    include_dir = tmp_path / "staged include"
+    monkeypatch.setenv("PYTHON_INCLUDE_DIR", str(include_dir))
+    assert get_python_include_dir() == include_dir
+
+
+@pytest.mark.parametrize("env_source", ["process", "settings", "settings_unforced"])
+@pytest.mark.parametrize("python_hints", [False, True])
+def test_builder_python_include_hint(tmp_path, monkeypatch, env_source, python_hints):
+    include_dir = tmp_path / "recipe-sysroot" / "staged include"
+    monkeypatch.setenv(
+        "PYTHON_INCLUDE_DIR",
+        str(include_dir if env_source == "process" else tmp_path / "host include"),
+    )
+    source_dir = tmp_path / "src"
+    source_dir.mkdir()
+    config = CMaker(
+        CMake(Version("3.30"), Path("cmake")),
+        source_dir=source_dir,
+        build_dir=tmp_path / "build",
+        build_type="Release",
+    )
+    monkeypatch.setattr(config, "configure", unittest.mock.Mock())
+    monkeypatch.setattr(Builder, "_get_entry_point_search_path", lambda *_: {})
+    builder = Builder(
+        settings=ScikitBuildSettings(
+            cmake=CMakeSettings(python_hints=python_hints),
+            search=SearchSettings(site_packages=False),
+            env=(
+                {
+                    "PYTHON_INCLUDE_DIR": EnvValue(
+                        {"default": str(include_dir), "force": env_source == "settings"}
+                    )
+                }
+                if env_source != "process"
+                else {}
+            ),
+        ),
+        config=config,
+    )
+    builder.configure(defines={})
+
+    expected = (
+        tmp_path / "host include" if env_source == "settings_unforced" else include_dir
+    )
+    cache = config.init_cache_file.read_text(encoding="utf-8")
+    for prefix in ("PYTHON", "Python", "Python3"):
+        if python_hints:
+            assert (
+                f"set({prefix}_INCLUDE_DIR [===[{expected.as_posix()}]===] CACHE PATH"
+                in cache
+            )
+        else:
+            assert f"set({prefix}_INCLUDE_DIR " not in cache
+
+
+@pytest.mark.configure
+@pytest.mark.parametrize("explicit_define", [False, True])
+def test_builder_staged_python_headers(tmp_path, monkeypatch, explicit_define):
+    # Model a target sysconfig include path that is unavailable on the build
+    # machine. Use real headers so FindPython must consume the staged hint.
+    include_dir = tmp_path / "recipe-sysroot" / "staged include"
+    shutil.copytree(sysconfig.get_path("include"), include_dir)
+    get_path = sysconfig.get_path
+    monkeypatch.setattr(
+        sysconfig,
+        "get_path",
+        lambda name, *args, **kwargs: (
+            str(tmp_path / "on-device include")
+            if name == "include"
+            else get_path(name, *args, **kwargs)
+        ),
+    )
+    monkeypatch.setenv(
+        "PYTHON_INCLUDE_DIR",
+        str(tmp_path / "unused include" if explicit_define else include_dir),
+    )
+    source_dir = tmp_path / "src"
+    source_dir.mkdir()
+    (source_dir / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.15...4.1)\n"
+        "project(staged_headers LANGUAGES NONE)\n"
+        "find_package(Python REQUIRED COMPONENTS Development.Module)\n"
+        'file(WRITE "${CMAKE_BINARY_DIR}/include.txt" "${Python_INCLUDE_DIRS}")\n',
+        encoding="utf-8",
+    )
+    config = CMaker(
+        CMake.default_search(),
+        source_dir=source_dir,
+        build_dir=tmp_path / "build",
+        build_type="Release",
+    )
+    monkeypatch.setattr(Builder, "_get_entry_point_search_path", lambda *_: {})
+    builder = Builder(
+        settings=ScikitBuildSettings(
+            cmake=CMakeSettings(
+                define=(
+                    {"Python_INCLUDE_DIR": CMakeSettingsDefine(str(include_dir))}
+                    if explicit_define
+                    else {}
+                )
+            ),
+            search=SearchSettings(site_packages=False),
+        ),
+        config=config,
+    )
+    builder.configure(defines={})
+    assert (
+        Path((config.build_dir / "include.txt").read_text(encoding="utf-8"))
+        == include_dir
+    )
 
 
 def test_get_python_library():
