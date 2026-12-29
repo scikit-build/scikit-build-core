@@ -199,6 +199,14 @@ def test_skbuild_settings_cmake_build_type_list_envvar(
     assert settings_reader.settings.install.strip is False
 
 
+def test_empty_env_ignores_process_settings(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("SKBUILD_CMAKE_BUILD_TYPE", "Debug")
+    pyproject = {"tool": {"scikit-build": {"cmake": {"build-type": "RelWithDebInfo"}}}}
+
+    reader = SettingsReader(pyproject, {}, state="wheel", env={})
+    assert reader.settings.cmake.build_type == "RelWithDebInfo"
+
+
 def test_skbuild_settings_cmake_build_type_single_envvar(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

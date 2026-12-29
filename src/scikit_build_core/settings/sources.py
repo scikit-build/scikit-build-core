@@ -363,7 +363,7 @@ class EnvSource(Source):
     """
 
     def __init__(self, prefix: str, *, env: Mapping[str, str] | None = None) -> None:
-        self.env = env or os.environ
+        self.env = os.environ if env is None else env
         self.prefix = prefix
 
     def _get_name(self, *fields: str) -> str:
