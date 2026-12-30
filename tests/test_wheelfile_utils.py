@@ -131,11 +131,26 @@ def test_wheel_timestamp_reproducible_fixed_epoch(tmp_path, monkeypatch):
     assert wheel.timestamp() == expected
 
 
-def test_wheel_timestamp_non_reproducible_uses_mtime(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mtime", [0, 1234567890])
+def test_wheel_timestamp_non_reproducible_uses_mtime(tmp_path, monkeypatch, mtime):
     monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
     wheel = _make_writer(tmp_path, reproducible=False)
-    mtime = 1234567890
-    assert wheel.timestamp(mtime) == time.gmtime(mtime)[0:6]
+    expected = (1980, 1, 1, 0, 0, 0) if mtime == 0 else time.gmtime(mtime)[0:6]
+    source = tmp_path / "source.txt"
+    source.write_text("data", encoding="utf-8")
+    os.utime(source, (mtime, mtime))
+    with wheel:
+        wheel.write(str(source), "source.txt")
+    with zipfile.ZipFile(wheel.wheelpath) as archive:
+        assert archive.getinfo("source.txt").date_time == expected
+    assert wheel.timestamp(mtime) == expected
+
+
+def test_wheel_timestamp_non_reproducible_missing_mtime(tmp_path, monkeypatch):
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    monkeypatch.setattr(time, "time", lambda: 1234567890)
+    wheel = _make_writer(tmp_path, reproducible=False)
+    assert wheel.timestamp() == time.gmtime(1234567890)[0:6]
 
 
 @pytest.mark.parametrize("reproducible", [True, False])
