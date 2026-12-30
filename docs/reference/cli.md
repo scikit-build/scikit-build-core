@@ -102,9 +102,11 @@ on headers from `my_lib`, rebuild the library first:
 $ scikit-build rebuild my_lib my_app
 ```
 
-The command looks up each module's editable loader without importing the module.
-It stops at the first failure. See {ref}`triggering-a-rebuild-manually` for the
-build directory requirements and the equivalent Python API.
+The command rebuilds every editable install that provides the module, without
+importing the module. If several editable installs share a namespace package, it
+rebuilds all of them. It stops at the first failure. See
+{ref}`triggering-a-rebuild-manually` for the build directory requirements and
+the equivalent Python API.
 
 ## Settings tools
 

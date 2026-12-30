@@ -9,6 +9,7 @@ from scikit_build_core._logging import rich_error, rich_print
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from typing import Any
 
 __all__ = ["main"]
 
@@ -38,26 +39,48 @@ def main_info(_args: argparse.Namespace | None = None, /) -> None:
     rich_print()
 
 
+def _editable_finders(name: str) -> list[Any]:
+    """Find the editable finders that own a top-level module name."""
+    import sys
+
+    finders = []
+    for finder in sys.meta_path:
+        # Each install has its own copy of the finder classes, so match by name.
+        if type(finder).__name__ not in {
+            "ScikitBuildRedirectingFinder",
+            "ScikitBuildInplaceFinder",
+        }:
+            continue
+        owned = (
+            *getattr(finder, "known_packages", ()),
+            *getattr(finder, "known_source_files", ()),
+            *getattr(finder, "known_wheel_files", ()),
+            *getattr(finder, "submodule_search_locations", ()),
+        )
+        if any(module.partition(".")[0] == name for module in owned):
+            finders.append(finder)
+    return finders
+
+
 def main_rebuild(args: argparse.Namespace, /) -> None:
     import importlib.util
     import subprocess
 
+    done: list[Any] = []
     for name in args.modules:
-        # Looking up a dotted name would import its parent package.
         if "." in name:
             rich_error("Expected a top-level module name, got {name!r}", name=name)
-        try:
-            spec = importlib.util.find_spec(name)
-            if spec is None:
+        # A namespace package can be shared by several editable installs.
+        finders = _editable_finders(name)
+        if not finders:
+            if importlib.util.find_spec(name) is None:
                 rich_error("No module named {name!r}", name=name)
-            rebuild = getattr(spec.loader, "rebuild", None)
-            if not callable(rebuild):
-                rich_error("Module {name!r} does not support rebuilding", name=name)
-
-            # With rebuild-on-import, find_spec itself can trigger the build.
-            finder = getattr(spec.loader, "_skbuild_finder", None)
-            if not getattr(finder, "rebuilt", False):
-                rebuild()
+            rich_error("Module {name!r} does not support rebuilding", name=name)
+        try:
+            for finder in finders:
+                if not any(finder is other for other in done):
+                    done.append(finder)
+                    finder.rebuild()
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             rich_error("Failed to rebuild {name!r}: {error}", name=name, error=exc)
 

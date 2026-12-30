@@ -6,7 +6,10 @@ import sys
 import pytest
 
 from scikit_build_core.__main__ import main
-from scikit_build_core.resources._editable_redirect import ScikitBuildInplaceFinder
+from scikit_build_core.resources._editable_redirect import (
+    ScikitBuildInplaceFinder,
+    ScikitBuildRedirectingFinder,
+)
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -65,6 +68,66 @@ def test_cli_rebuild(
     else:
         main(["rebuild", *names])
         assert calls == names
+
+
+def test_cli_rebuild_inplace_namespace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        ScikitBuildInplaceFinder,
+        "rebuild",
+        lambda finder: calls.extend(finder.known_packages),
+    )
+    pkg = tmp_path / "skbuild_ns" / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("raise AssertionError('imported')")
+    finder = ScikitBuildInplaceFinder(
+        known_packages=["skbuild_ns"],
+        search_paths=[str(tmp_path)],
+        path=str(tmp_path),
+        rebuild=False,
+        verbose=False,
+        build_options=[],
+    )
+    monkeypatch.setattr(sys, "meta_path", [finder, *sys.meta_path])
+
+    main(["rebuild", "skbuild_ns"])
+    assert calls == ["skbuild_ns"]
+
+
+def test_cli_rebuild_shared_namespace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        ScikitBuildRedirectingFinder,
+        "rebuild",
+        lambda finder: calls.extend(finder.known_source_files),
+    )
+    finders = []
+    for name in ["a", "b"]:
+        src = tmp_path / name / "skbuild_ns"
+        src.mkdir(parents=True)
+        (src / f"{name}.py").write_text("raise AssertionError('imported')")
+        finder = ScikitBuildRedirectingFinder(
+            known_source_files={f"skbuild_ns.{name}": str(src / f"{name}.py")},
+            known_wheel_files={},
+            known_directories={"skbuild_ns": [str(src)]},
+            known_packages=[],
+            path=str(tmp_path / name),
+            rebuild=False,
+            verbose=False,
+            build_options=[],
+            install_options=[],
+            dir=str(tmp_path),
+            install_dir="",
+        )
+        finders.append(finder)
+    monkeypatch.setattr(sys, "meta_path", [*finders, *sys.meta_path])
+
+    main(["rebuild", "skbuild_ns"])
+    assert calls == ["skbuild_ns.a", "skbuild_ns.b"]
 
 
 @pytest.mark.parametrize(
