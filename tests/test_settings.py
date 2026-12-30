@@ -68,7 +68,7 @@ def test_env(monkeypatch):
     monkeypatch.setenv("SKBUILD_FIVE", "five")
     monkeypatch.setenv("SKBUILD_SIX", "six")
     monkeypatch.setenv("SKBUILD_SEVEN", "7")
-    monkeypatch.setenv("SKBUILD_EIGHT", "thing=8;thought=9")
+    monkeypatch.setenv("SKBUILD_EIGHT", "thing=8=9;thought=9")
     monkeypatch.setenv("SKBUILD_NINE", "thing=8")
     monkeypatch.setenv("SKBUILD_ELEVEN", "one;two")
     monkeypatch.setenv("SKBUILD_LITERAL", "two")
@@ -88,7 +88,7 @@ def test_env(monkeypatch):
     assert settings.five == "five"
     assert settings.six == Path("six")
     assert settings.seven == 7
-    assert settings.eight == {"thing": "8", "thought": "9"}
+    assert settings.eight == {"thing": "8=9", "thought": "9"}
     assert settings.nine == {"thing": 8}
     assert settings.eleven == ["one", "two"]
     assert settings.literal == "two"
@@ -99,7 +99,7 @@ def test_env_union(monkeypatch):
     monkeypatch.setenv("SKBUILD_ONE", "one")
     monkeypatch.setenv("SKBUILD_TWO", "2")
     monkeypatch.setenv("SKBUILD_THREE", "three")
-    monkeypatch.setenv("SKBUILD_ELEVEN", "a=one;b=two")
+    monkeypatch.setenv("SKBUILD_ELEVEN", "a=one=two;b=two")
 
     sources = SourceChain(
         EnvSource("SKBUILD"),
@@ -108,7 +108,7 @@ def test_env_union(monkeypatch):
     )
     settings = sources.convert_target(SettingChecker)
 
-    assert settings.eleven == {"a": "one", "b": "two"}
+    assert settings.eleven == {"a": "one=two", "b": "two"}
 
 
 def test_conf():
