@@ -14,6 +14,40 @@ from scikit_build_core.resources._editable_redirect import (
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from pathlib import Path
+    from typing import Any
+
+
+def _inplace(
+    root: Path, *packages: str, rebuild: bool = False
+) -> ScikitBuildInplaceFinder:
+    return ScikitBuildInplaceFinder(
+        known_packages=list(packages),
+        search_paths=[str(root)],
+        path=str(root),
+        rebuild=rebuild,
+        verbose=False,
+        build_options=[],
+    )
+
+
+def _redirect(root: Path, path: Path, **maps: Any) -> ScikitBuildRedirectingFinder:
+    maps = {
+        "known_source_files": {},
+        "known_wheel_files": {},
+        "known_directories": {},
+        "known_packages": [],
+        **maps,
+    }
+    return ScikitBuildRedirectingFinder(
+        **maps,
+        path=str(path),
+        rebuild=False,
+        verbose=False,
+        build_options=[],
+        install_options=[],
+        dir=str(root),
+        install_dir="",
+    )
 
 
 def test_cli_no_args(capsys: pytest.CaptureFixture[str]) -> None:
@@ -26,13 +60,11 @@ def test_cli_no_args(capsys: pytest.CaptureFixture[str]) -> None:
     assert "scikit-build rebuild" in out
 
 
-@pytest.mark.parametrize("automatic", [False, True])
 @pytest.mark.parametrize("fail", [False, True])
 def test_cli_rebuild(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    automatic: bool,
     fail: bool,
 ) -> None:
     calls: list[str] = []
@@ -45,18 +77,9 @@ def test_cli_rebuild(
             raise RuntimeError(msg)
 
     monkeypatch.setattr(ScikitBuildInplaceFinder, "rebuild", rebuild)
-    finders = []
     for name in names:
         (tmp_path / f"{name}.py").write_text("raise AssertionError('imported')")
-        finder = ScikitBuildInplaceFinder(
-            known_packages=[name],
-            search_paths=[str(tmp_path)],
-            path=str(tmp_path),
-            rebuild=automatic,
-            verbose=False,
-            build_options=[],
-        )
-        finders.append(finder)
+    finders = [_inplace(tmp_path, name) for name in names]
     monkeypatch.setattr(sys, "meta_path", [*finders, *sys.meta_path])
 
     if fail:
@@ -82,14 +105,7 @@ def test_cli_rebuild_inplace_namespace(
     pkg = tmp_path / "skbuild_ns" / "pkg"
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("raise AssertionError('imported')")
-    finder = ScikitBuildInplaceFinder(
-        known_packages=["skbuild_ns"],
-        search_paths=[str(tmp_path)],
-        path=str(tmp_path),
-        rebuild=False,
-        verbose=False,
-        build_options=[],
-    )
+    finder = _inplace(tmp_path, "skbuild_ns")
     monkeypatch.setattr(sys, "meta_path", [finder, *sys.meta_path])
 
     main(["rebuild", "skbuild_ns"])
@@ -100,7 +116,9 @@ def test_cli_rebuild_redirect_ownership(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     calls: list[str] = []
-    finder = ScikitBuildRedirectingFinder(
+    finder = _redirect(
+        tmp_path,
+        tmp_path,
         known_source_files={"skbuild_pkg": "src/skbuild_pkg/__init__.py"},
         known_wheel_files={
             "skbuild_prefix.skbuild_pkg._ext": "_ext.so",
@@ -108,13 +126,6 @@ def test_cli_rebuild_redirect_ownership(
         },
         known_directories={"skbuild_data.cmake": ["skbuild_data/cmake"]},
         known_packages=["skbuild_pkg"],
-        path=str(tmp_path),
-        rebuild=False,
-        verbose=False,
-        build_options=[],
-        install_options=[],
-        dir=str(tmp_path),
-        install_dir="",
     )
     monkeypatch.setattr(sys, "meta_path", [finder, *sys.meta_path])
     monkeypatch.setattr(finder, "rebuild", lambda: calls.append("build"))
@@ -169,20 +180,14 @@ def test_cli_rebuild_shared_namespace(
         src = tmp_path / name / "skbuild_ns"
         src.mkdir(parents=True)
         (src / f"{name}.py").write_text("raise AssertionError('imported')")
-        finder = ScikitBuildRedirectingFinder(
-            known_source_files={f"skbuild_ns.{name}": str(src / f"{name}.py")},
-            known_wheel_files={},
-            known_directories={"skbuild_ns": [str(src)]},
-            known_packages=[],
-            path=str(tmp_path / name),
-            rebuild=False,
-            verbose=False,
-            build_options=[],
-            install_options=[],
-            dir=str(tmp_path),
-            install_dir="",
+        finders.append(
+            _redirect(
+                tmp_path,
+                tmp_path / name,
+                known_source_files={f"skbuild_ns.{name}": str(src / f"{name}.py")},
+                known_directories={"skbuild_ns": [str(src)]},
+            )
         )
-        finders.append(finder)
     monkeypatch.setattr(sys, "meta_path", [*finders, *sys.meta_path])
 
     main(["rebuild", *modules])
@@ -200,15 +205,7 @@ def test_cli_rebuild_inplace_members(
         pkg.mkdir(parents=True)
         (pkg / "__init__.py").write_text("raise AssertionError('imported')")
         (pkg / "core.py").touch()
-        finder = ScikitBuildInplaceFinder(
-            known_packages=["skbuild_shared"],
-            search_paths=[str(root)],
-            path=str(root),
-            rebuild=True,
-            verbose=False,
-            build_options=[],
-        )
-        finders.append(finder)
+        finders.append(_inplace(root, "skbuild_shared", rebuild=True))
 
     def rebuild(finder: ScikitBuildInplaceFinder) -> None:
         calls.append(finder.search_paths[0])

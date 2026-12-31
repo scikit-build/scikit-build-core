@@ -59,24 +59,22 @@ def _editable_finders(name: str) -> list[Any]:
 
     root, _, child = name.partition(".")
     finders = []
+    finder: Any
     for finder in sys.meta_path:
         # Each install has its own copy of the finder classes, so match by name.
         kind = type(finder).__name__
         if kind == "ScikitBuildInplaceFinder":
-            if root in getattr(finder, "known_packages", ()) and (
-                not child
-                or _inplace_has_module(name, getattr(finder, "search_paths", []))
+            if root in finder.known_packages and (
+                not child or _inplace_has_module(name, finder.search_paths)
             ):
                 finders.append(finder)
         elif kind == "ScikitBuildRedirectingFinder":
             # Registered namespace ancestors exclude unrelated install prefixes
-            # (#1427). Probe the mappings directly without copying their keys.
+            # (#1427). Shims older than 0.6 do not have this attribute.
             locations = getattr(finder, "submodule_search_locations", ())
-            if child and root not in locations:
-                continue
-            if (
-                name in getattr(finder, "known_source_files", ())
-                or name in getattr(finder, "known_wheel_files", ())
+            if (not child or root in locations) and (
+                name in finder.known_source_files
+                or name in finder.known_wheel_files
                 or name in locations
             ):
                 finders.append(finder)
@@ -84,7 +82,6 @@ def _editable_finders(name: str) -> list[Any]:
 
 
 def main_rebuild(args: argparse.Namespace, /) -> None:
-    import importlib.util
     import subprocess
 
     done: set[int] = set()
@@ -97,6 +94,8 @@ def main_rebuild(args: argparse.Namespace, /) -> None:
             # find_spec on a dotted name would import the parent package.
             if "." in name:
                 rich_error("No editable install provides {name!r}", name=name)
+            import importlib.util
+
             if importlib.util.find_spec(name) is None:
                 rich_error("No module named {name!r}", name=name)
             rich_error("Module {name!r} does not support rebuilding", name=name)
