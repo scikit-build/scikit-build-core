@@ -142,7 +142,7 @@ class WheelWriter:
             timestamp = (
                 parse_source_date_epoch(raw)
                 if raw is not None
-                else int(mtime or time.time())
+                else int(time.time() if mtime is None else mtime)
             )
         # The ZIP file format only supports timestamps from 1980-01-01 to
         # 2107-12-31 23:59:59 (inclusive); clamp rather than let zipfile crash.
