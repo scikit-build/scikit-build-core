@@ -7,19 +7,28 @@ from __future__ import annotations
 __lazy_modules__ = {
     "keyword",
     "pathlib",
+    "pathspec",
     f"{__spec__.parent}._editable",
     f"{__spec__.parent}._pathutil",
 }
 
 import keyword
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+
+import pathspec
 
 from ._editable import get_packages
-from ._pathutil import iter_package_files
+from ._pathutil import (
+    iter_force_include,
+    iter_package_files,
+    resolve_from_sdist_force_include,
+    resolve_wheel_tree,
+    uses_package_relative_exclude,
+)
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
     from typing import Any
 
     from ..settings.skbuild_model import ScikitBuildSettings
@@ -87,13 +96,46 @@ def find_import_names(
     return sorted(names), sorted(namespaces)
 
 
+def _force_included_files(settings: ScikitBuildSettings) -> Iterator[PurePosixPath]:
+    """
+    Yield the ``wheel.force-include`` destinations relative to the platlib root.
+    """
+    exclude_spec = pathspec.GitIgnoreSpec.from_lines(settings.wheel.exclude)
+    wheel_dirs = {
+        tree: Path(tree)
+        for tree in ("platlib", "data", "headers", "scripts", "null", "metadata")
+    }
+    platlib = wheel_dirs["platlib"]
+    for source, dest in settings.wheel.force_include.items():
+        base, rest = resolve_wheel_tree(
+            dest,
+            wheel_dirs=wheel_dirs,
+            targetlib="platlib",
+            experimental=settings.experimental,
+        )
+        if base != platlib:
+            continue
+        resolved = resolve_from_sdist_force_include(
+            source, settings.sdist.force_include
+        )
+        if not Path(resolved).expanduser().is_dir():
+            # The source may not exist yet if CMake generates it.
+            yield PurePosixPath(rest)
+            continue
+        for _, target in iter_force_include(resolved, rest, platlib):
+            rel = target.relative_to(platlib)
+            # Only force-included files are exempt from wheel.exclude.
+            if not exclude_spec.match_file(rel):
+                yield PurePosixPath(rel.as_posix())
+
+
 def add_dynamic_import_names(
     project: Mapping[str, Any], settings: ScikitBuildSettings
 ) -> dict[str, Any]:
     """
     Fill the import fields still listed in ``project.dynamic`` from the wheel
-    packages, and drop them from ``dynamic``. Static values (PEP 808) are kept
-    first; computed names they already give are skipped.
+    packages and ``wheel.force-include``, and drop them from ``dynamic``. Static
+    values (PEP 808) are kept first; computed names they already give are skipped.
     """
     result = dict(project)
     dynamic = project.get("dynamic", [])
@@ -111,9 +153,13 @@ def add_dynamic_import_names(
         target_exclude=settings.wheel.exclude,
         build_dir=settings.build_dir,
         mode=settings.sdist.inclusion_mode,
+        package_relative_exclude=uses_package_relative_exclude(settings),
     )
     names, namespaces = find_import_names(
-        PurePosixPath(target.as_posix()) for _, target in files
+        [
+            *(PurePosixPath(target.as_posix()) for _, target in files),
+            *_force_included_files(settings),
+        ]
     )
     computed = dict(zip(IMPORT_FIELDS, (names, namespaces), strict=True))
 

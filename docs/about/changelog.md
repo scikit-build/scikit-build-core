@@ -1,5 +1,18 @@
 # Changelog
 
+## Version 1.3.0 (unreleased)
+
+`wheel.exclude` now matches only the final paths in the wheel, as documented.
+Patterns relative to the package directory, like `/tests/data` for
+`pkg/tests/data`, no longer match. Check your patterns, or set `minimum-version`
+below 1.3 to keep the old matching.
+
+Fixes:
+
+- Wheel:
+  - Match `wheel.exclude` on wheel paths for package files
+  - Include `wheel.force-include` files in the computed `import-names`
+
 ## Version 1.2.1
 
 This patch release fixes `if.cmake-wheel = false` overrides, which didn't work

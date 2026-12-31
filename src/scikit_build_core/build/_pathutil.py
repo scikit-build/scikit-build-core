@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 __lazy_modules__ = {
+    "packaging.version",
     "pathlib",
     "pathspec",
     "typing",
@@ -14,12 +15,15 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Literal
 
 import pathspec
+from packaging.version import Version
 
 from ._file_processor import EXCLUDE_LINES, each_unignored_file
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator, Mapping, Sequence
+
+    from ..settings.skbuild_model import ScikitBuildSettings
 
 __all__ = [
     "NON_PLATLIB_REBUILD_MSG",
@@ -35,6 +39,7 @@ __all__ = [
     "resolve_from_sdist_force_include",
     "resolve_wheel_tree",
     "scantree",
+    "uses_package_relative_exclude",
 ]
 
 # Importable suffixes for this interpreter, in order.
@@ -67,6 +72,13 @@ def path_to_module(path: Path) -> str:
     return ".".join(path.parts)
 
 
+def uses_package_relative_exclude(settings: ScikitBuildSettings) -> bool:
+    """True if ``minimum-version`` selects the ``wheel.exclude`` matching before 1.3."""
+    return settings.minimum_version is not None and settings.minimum_version < Version(
+        "1.3"
+    )
+
+
 def iter_package_files(
     *,
     packages: Mapping[str, str],
@@ -75,10 +87,15 @@ def iter_package_files(
     target_exclude: Sequence[str],
     build_dir: str,
     mode: Literal["classic", "default", "manual", "explicit"],
+    package_relative_exclude: bool = False,
 ) -> Iterator[tuple[Path, Path]]:
     """
     Yield ``(source_file, target)`` pairs for the wheel packages, with
     ``target`` relative to the platlib root.
+
+    ``target_exclude`` matches ``target``. With ``package_relative_exclude``,
+    it matches the path relative to the package directory instead, which is the
+    behavior before 1.3.
     """
     exclude_spec = pathspec.GitIgnoreSpec.from_lines(target_exclude)
     for package_str, source_str in packages.items():
@@ -107,8 +124,11 @@ def iter_package_files(
             mode=mode,
         ):
             rel_path = filepath.relative_to(source_dir)
-            if not exclude_spec.match_file(rel_path):
-                yield filepath, package_dir / rel_path
+            target = package_dir / rel_path
+            if not exclude_spec.match_file(
+                rel_path if package_relative_exclude else target
+            ):
+                yield filepath, target
 
 
 def packages_to_file_mapping(
@@ -120,6 +140,7 @@ def packages_to_file_mapping(
     target_exclude: Sequence[str],
     build_dir: str,
     mode: Literal["classic", "default", "manual", "explicit"],
+    package_relative_exclude: bool = False,
 ) -> dict[str, str]:
     """
     This will output a mapping of source files to target files.
@@ -132,6 +153,7 @@ def packages_to_file_mapping(
         target_exclude=target_exclude,
         build_dir=build_dir,
         mode=mode,
+        package_relative_exclude=package_relative_exclude,
     ):
         target_path = platlib_dir / target
         if not target_path.is_file():

@@ -867,6 +867,11 @@ print(mk_skbuild_docs())
   This is additive to the SDist exclude patterns. This applies to the final paths
   in the wheel, and can exclude files from CMake output as well.  Editable installs
   may not respect this exclusion.
+
+  .. versionchanged:: 1.3
+     Patterns no longer match paths relative to the package directory, unless
+     :confval:`minimum-version` is set below 1.3. Use ``pkg/tests/data``
+     instead of ``/tests/data`` or ``tests/data``.
 ```
 
 ```{eval-rst}

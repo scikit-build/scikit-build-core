@@ -346,7 +346,7 @@ arguments, so its hooks share state through `self`).
 
 If `import-names` or `import-namespaces` ([PEP 794][]) is listed in `dynamic`
 and no plugin sets it, scikit-build-core computes it from the Python packages
-(the discovered package, or `wheel.packages`):
+(the discovered package, or `wheel.packages`) and `wheel.force-include`:
 
 ```toml
 [project]

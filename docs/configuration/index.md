@@ -146,6 +146,8 @@ The following behaviors are affected by `minimum-version`:
 - `minimum-version` 1.0+ (or unset) deprecates the `tool.scikit-build.metadata`
   table in favor of the standard top-level `[[tool.dynamic-metadata]]`; see
   [](./dynamic.md).
+- `minimum-version` 1.3+ (or unset) matches `wheel.exclude` only on the final
+  paths in the wheel, not on paths relative to the package directory.
 
 :::
 
