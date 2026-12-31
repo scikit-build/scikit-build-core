@@ -51,13 +51,15 @@ def _editable_finders(name: str) -> list[Any]:
             "ScikitBuildInplaceFinder",
         }:
             continue
-        owned = (
-            *getattr(finder, "known_packages", ()),
-            *getattr(finder, "known_source_files", ()),
-            *getattr(finder, "known_wheel_files", ()),
-            *getattr(finder, "submodule_search_locations", ()),
-        )
-        if any(module.partition(".")[0] == name for module in owned):
+        # The redirect shim registers namespace ancestors explicitly. Splitting
+        # nested names also claims unrelated install prefixes (#1427) and data
+        # directories. Probe the existing mappings without copying their keys.
+        if (
+            name in getattr(finder, "known_packages", ())
+            or name in getattr(finder, "known_source_files", ())
+            or name in getattr(finder, "known_wheel_files", ())
+            or name in getattr(finder, "submodule_search_locations", ())
+        ):
             finders.append(finder)
     return finders
 
@@ -78,9 +80,20 @@ def main_rebuild(args: argparse.Namespace, /) -> None:
             rich_error("Module {name!r} does not support rebuilding", name=name)
         try:
             for finder in finders:
-                if not any(finder is other for other in done):
-                    done.append(finder)
-                    finder.rebuild()
+                if any(finder is other for other in done):
+                    continue
+                # Older redirect shims silently return when no build-dir was set.
+                if (
+                    type(finder).__name__ == "ScikitBuildRedirectingFinder"
+                    and not finder.path
+                ):
+                    rich_error(
+                        "Cannot rebuild {name!r} without a persistent build directory. "
+                        "Reinstall with -Cbuild-dir=build.",
+                        name=name,
+                    )
+                finder.rebuild()
+                done.append(finder)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             rich_error("Failed to rebuild {name!r}: {error}", name=name, error=exc)
 

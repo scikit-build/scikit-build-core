@@ -96,6 +96,48 @@ def test_cli_rebuild_inplace_namespace(
     assert calls == ["skbuild_ns"]
 
 
+def test_cli_rebuild_redirect_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[str] = []
+    finder = ScikitBuildRedirectingFinder(
+        known_source_files={"skbuild_pkg": "src/skbuild_pkg/__init__.py"},
+        known_wheel_files={
+            "skbuild_prefix.skbuild_pkg._ext": "_ext.so",
+            "skbuild_mod": "mod.py",
+        },
+        known_directories={"skbuild_data.cmake": ["skbuild_data/cmake"]},
+        known_packages=["skbuild_pkg"],
+        path=str(tmp_path),
+        rebuild=False,
+        verbose=False,
+        build_options=[],
+        install_options=[],
+        dir=str(tmp_path),
+        install_dir="",
+    )
+    monkeypatch.setattr(sys, "meta_path", [finder, *sys.meta_path])
+    monkeypatch.setattr(finder, "rebuild", lambda: calls.append("build"))
+
+    for name in ("skbuild_prefix", "skbuild_data"):
+        with pytest.raises(SystemExit):
+            main(["rebuild", name])
+        assert f"No module named '{name}'" in capsys.readouterr().err
+    assert not calls
+
+    # A single install can own both a compiled module and a Python package.
+    main(["rebuild", "skbuild_mod", "skbuild_pkg", "skbuild_mod"])
+    assert calls == ["build"]
+
+    # Simulate a pre-1.0 shim that would silently succeed without a build.
+    finder.path = None
+    with pytest.raises(SystemExit) as exc:
+        main(["rebuild", "skbuild_pkg"])
+    assert exc.value.code
+    assert "-Cbuild-dir=build" in capsys.readouterr().err
+    assert calls == ["build"]
+
+
 def test_cli_rebuild_shared_namespace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
