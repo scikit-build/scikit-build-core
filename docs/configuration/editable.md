@@ -113,11 +113,27 @@ build and checking `SKBUILD` being set.
 
 ## Triggering a rebuild manually
 
-You don't have to enable `editable.rebuild` to rebuild on demand. Both editable
-modes install a loader that exposes a `rebuild()` method. Rebuild _before_ the
-first import: once Python loads a compiled extension it cannot unload it, so a
+You can rebuild on demand with `editable.rebuild` disabled. Rebuild _before_ the
+first import. Once Python loads a compiled extension it cannot unload it, so a
 rebuild after import only takes effect in a new process.
-`importlib.util.find_spec()` reaches the loader without importing the module:
+
+From the command line, pass one or more Python import names in build order.
+
+```console
+$ scikit-build rebuild some_package another_package
+```
+
+For a shared namespace, use the namespace name to rebuild all providers or pass
+dotted names such as `my_ns.lib my_ns.app` to control the order. The CLI checks
+the redirect mappings or the source paths of each inplace install. For inplace
+builds, choose a member already present in the source tree or use the top-level
+name to rebuild a missing extension.
+
+In Python, the loader hook rebuilds only the install associated with that
+loader. An inplace namespace can lack a loader with a rebuild hook. Use the CLI
+to cover all providers. For a regular top-level package,
+`importlib.util.find_spec()` reaches its loader without importing the package.
+Looking up a dotted name this way can import its parent.
 
 ```python
 import importlib.util
@@ -144,21 +160,23 @@ $ pip install scikit-build-core  # Also install any other build dependencies.
 $ pip install --no-build-isolation -Cbuild-dir=build -ve .
 ```
 
-If a redirect editable was built without a persistent `build-dir`, there is
-nothing to rebuild and the call raises `RuntimeError`.
+If a redirect editable was built without a persistent `build-dir`, the current
+loader raises `RuntimeError`. The CLI reports the missing build directory even
+for older redirect installs whose rebuild hook silently returns. Reinstall with
+the command above to enable rebuilding.
 
 For inplace installs, `rebuild()` runs `cmake --build` in the source tree (there
 is no install step); the source directory is always the build directory, so no
 `build-dir` is required.
 
-The finder itself is also on `sys.meta_path` and carries the same method
-(`ScikitBuildRedirectingFinder` for redirect installs,
-`ScikitBuildInplaceFinder` for inplace):
+Each editable finder on `sys.meta_path` also has a `rebuild()` method. The
+following example assumes there is exactly one scikit-build-core editable
+install in the environment.
 
 ```python
 import sys
 
-finder = next(
+(finder,) = (
     f
     for f in sys.meta_path
     if type(f).__name__ in {"ScikitBuildRedirectingFinder", "ScikitBuildInplaceFinder"}

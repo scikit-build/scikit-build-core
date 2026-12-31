@@ -241,6 +241,17 @@ def test_editable_rebuild_dir(isolated, isolate, rebuild):
     assert resolved.splitlines()[-1] == str(c_module.resolve())
     assert str(isolated.platlib) not in resolved
 
+    out = isolated.run(
+        "python",
+        "-m",
+        "scikit_build_core",
+        "rebuild",
+        "simplest._module",
+        "simplest",
+        capture=True,
+    )
+    assert out.count("Running cmake --build & --install") == 1
+
 
 @pytest.mark.compile
 @pytest.mark.configure
@@ -259,6 +270,11 @@ def test_inplace_loader_rebuild(isolated, isolate):
         ".",
         installer="pip",
     )
+
+    out = isolated.run(
+        "python", "-m", "scikit_build_core", "rebuild", "simplest._module", capture=True
+    )
+    assert out.count("Running cmake --build") == 1
 
     out = isolated.execute(
         "import simplest; simplest.__loader__.rebuild(); print('rebuilt')"
