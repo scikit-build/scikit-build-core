@@ -205,6 +205,11 @@ def build_sdist(
     # .tar.gz bytes) does not depend on filesystem ordering for directories.
     forced.sort(key=lambda pair: pair[1])
 
+    # These are written below, but can also be in the source tree, for example in
+    # an unpacked SDist. Don't write them twice.
+    replaced = {srcdirname / Path("PKG-INFO"), *(target for _, target in forced)}
+    paths = [p for p in paths if srcdirname / p not in replaced]
+
     if resolve_symlinks == "error":
         for source in settings.sdist.force_include:
             forced_keys[Path(source).expanduser()] = source
