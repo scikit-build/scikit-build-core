@@ -95,18 +95,30 @@ Example:
 ```
 
 Run this command in the environment where you installed the packages. Pass
-top-level Python import names in build order. For example, if `my_app` depends
-on headers from `my_lib`, rebuild the library first:
+Python import names in build order. If `my_app` depends on headers from
+`my_lib`, rebuild the library first.
 
 ```console
 $ scikit-build rebuild my_lib my_app
 ```
 
-The command rebuilds every editable install that provides the module, without
-importing the module. If several editable installs share a namespace package, it
-rebuilds all of them. It stops at the first failure. See
-{ref}`triggering-a-rebuild-manually` for the build directory requirements and
-the equivalent Python API.
+Each name selects every scikit-build-core editable install that provides it. For
+a shared namespace, `scikit-build rebuild my_ns` selects all its providers in
+finder order (`sys.meta_path`). To specify a dependency order, name the members
+individually.
+
+```console
+$ scikit-build rebuild my_ns.lib my_ns.app
+```
+
+The command processes names from left to right without importing the modules or
+their parents. Each matching install builds once, at its first match. A dotted
+name selects the whole project, so the example also works if one project
+provides both members. The command stops at the first failure and identifies the
+failing install.
+
+See {ref}`triggering-a-rebuild-manually` for build directory requirements and
+the scope of the Python loader hook.
 
 ## Settings tools
 

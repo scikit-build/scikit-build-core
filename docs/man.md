@@ -26,7 +26,8 @@ for inspecting the build environment:
 - **scikit-build builder sysconfig** -- show information from sysconfig.
 - **scikit-build file-api query** -- request the CMake file API.
 - **scikit-build file-api reply** -- process the CMake file API.
-- **scikit-build rebuild** -- rebuild editable installs in the given order.
+- **scikit-build rebuild** -- rebuild editable installs in argument order. Use
+  dotted import names to select members of a shared namespace.
 - **scikit-build settings list** -- list the supported config-settings.
 - **scikit-build init** -- generate a starter project for a binding backend.
 
