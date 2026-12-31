@@ -51,5 +51,5 @@ def min_from_spec(spec: Specifier) -> Version | None:
     """
 
     if spec.operator in {">=", ">", "==", "~="}:
-        return Version(spec.version)
+        return Version(spec.version.removesuffix(".*"))
     return None

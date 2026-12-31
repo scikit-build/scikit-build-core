@@ -18,6 +18,7 @@ def test_auto_requires_pkg_no_spec():
     ("spec", "version"),
     [
         ("==1.0", Version("1.0")),
+        ("==1.2.*", Version("1.2")),
         (">=1.0", Version("1.0")),
         (">1.0", Version("1.0")),
         ("~=1.0", Version("1.0")),
