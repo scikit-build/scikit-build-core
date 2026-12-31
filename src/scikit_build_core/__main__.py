@@ -39,28 +39,47 @@ def main_info(_args: argparse.Namespace | None = None, /) -> None:
     rich_print()
 
 
+def _inplace_has_module(name: str, search_paths: list[str]) -> bool:
+    """Look up a dotted name inside one inplace install without importing parents."""
+    from importlib.machinery import PathFinder
+
+    # Inplace shims record only top-level names. Resolve one component at a
+    # time so the search never crosses over to a sibling install in sys.path.
+    for part in name.split("."):
+        spec = PathFinder.find_spec(part, search_paths)
+        if spec is None:
+            return False
+        search_paths = list(spec.submodule_search_locations or ())
+    return True
+
+
 def _editable_finders(name: str) -> list[Any]:
-    """Find the editable finders that own a top-level module name."""
+    """Find the editable installs providing this module or namespace."""
     import sys
 
+    root, _, child = name.partition(".")
     finders = []
     for finder in sys.meta_path:
         # Each install has its own copy of the finder classes, so match by name.
-        if type(finder).__name__ not in {
-            "ScikitBuildRedirectingFinder",
-            "ScikitBuildInplaceFinder",
-        }:
-            continue
-        # The redirect shim registers namespace ancestors explicitly. Splitting
-        # nested names also claims unrelated install prefixes (#1427) and data
-        # directories. Probe the existing mappings without copying their keys.
-        if (
-            name in getattr(finder, "known_packages", ())
-            or name in getattr(finder, "known_source_files", ())
-            or name in getattr(finder, "known_wheel_files", ())
-            or name in getattr(finder, "submodule_search_locations", ())
-        ):
-            finders.append(finder)
+        kind = type(finder).__name__
+        if kind == "ScikitBuildInplaceFinder":
+            if root in getattr(finder, "known_packages", ()) and (
+                not child
+                or _inplace_has_module(name, getattr(finder, "search_paths", []))
+            ):
+                finders.append(finder)
+        elif kind == "ScikitBuildRedirectingFinder":
+            # Registered namespace ancestors exclude unrelated install prefixes
+            # (#1427). Probe the mappings directly without copying their keys.
+            locations = getattr(finder, "submodule_search_locations", ())
+            if child and root not in locations:
+                continue
+            if (
+                name in getattr(finder, "known_source_files", ())
+                or name in getattr(finder, "known_wheel_files", ())
+                or name in locations
+            ):
+                finders.append(finder)
     return finders
 
 
@@ -68,34 +87,43 @@ def main_rebuild(args: argparse.Namespace, /) -> None:
     import importlib.util
     import subprocess
 
-    done: list[Any] = []
+    done: set[int] = set()
     for name in args.modules:
-        if "." in name:
-            rich_error("Expected a top-level module name, got {name!r}", name=name)
+        if not all(part.isidentifier() for part in name.split(".")):
+            rich_error("Invalid Python module name {name!r}", name=name)
         # A namespace package can be shared by several editable installs.
         finders = _editable_finders(name)
         if not finders:
+            # find_spec on a dotted name would import the parent package.
+            if "." in name:
+                rich_error("No editable install provides {name!r}", name=name)
             if importlib.util.find_spec(name) is None:
                 rich_error("No module named {name!r}", name=name)
             rich_error("Module {name!r} does not support rebuilding", name=name)
-        try:
-            for finder in finders:
-                if any(finder is other for other in done):
-                    continue
-                # Older redirect shims silently return when no build-dir was set.
-                if (
-                    type(finder).__name__ == "ScikitBuildRedirectingFinder"
-                    and not finder.path
-                ):
-                    rich_error(
-                        "Cannot rebuild {name!r} without a persistent build directory. "
-                        "Reinstall with -Cbuild-dir=build.",
-                        name=name,
-                    )
+        for finder in finders:
+            if id(finder) in done:
+                continue
+            # Older redirect shims silently return when no build-dir was set.
+            if (
+                type(finder).__name__ == "ScikitBuildRedirectingFinder"
+                and not finder.path
+            ):
+                rich_error(
+                    "Cannot rebuild {name!r} ({shim}) without a persistent build directory. "
+                    "Reinstall with -Cbuild-dir=build.",
+                    name=name,
+                    shim=type(finder).__module__,
+                )
+            try:
                 finder.rebuild()
-                done.append(finder)
-        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
-            rich_error("Failed to rebuild {name!r}: {error}", name=name, error=exc)
+            except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+                rich_error(
+                    "Failed to rebuild {name!r}: {error} ({location})",
+                    name=name,
+                    error=exc,
+                    location=finder.path or type(finder).__module__,
+                )
+            done.add(id(finder))
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -152,7 +180,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         allow_abbrev=False,
     )
     rebuild_parser.add_argument(
-        "modules", metavar="MODULE", nargs="+", help="Top-level Python import name"
+        "modules",
+        metavar="MODULE",
+        nargs="+",
+        help="Python import name, optionally dotted to select a namespace member",
     )
     rebuild_parser.set_defaults(func=main_rebuild)
 

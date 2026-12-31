@@ -123,6 +123,9 @@ def test_cli_rebuild_redirect_ownership(
         with pytest.raises(SystemExit):
             main(["rebuild", name])
         assert f"No module named '{name}'" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        main(["rebuild", "skbuild_data.cmake"])
+    assert "No editable install provides" in capsys.readouterr().err
     assert not calls
 
     # A single install can own both a compiled module and a Python package.
@@ -138,8 +141,22 @@ def test_cli_rebuild_redirect_ownership(
     assert calls == ["build"]
 
 
+@pytest.mark.parametrize(
+    ("modules", "expected"),
+    [
+        (["skbuild_ns"], ["skbuild_ns.a", "skbuild_ns.b"]),
+        (["skbuild_ns.b"], ["skbuild_ns.b"]),
+        (
+            ["skbuild_ns.b", "skbuild_ns.a", "skbuild_ns"],
+            ["skbuild_ns.b", "skbuild_ns.a"],
+        ),
+    ],
+)
 def test_cli_rebuild_shared_namespace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    modules: list[str],
+    expected: list[str],
 ) -> None:
     calls: list[str] = []
     monkeypatch.setattr(
@@ -168,8 +185,51 @@ def test_cli_rebuild_shared_namespace(
         finders.append(finder)
     monkeypatch.setattr(sys, "meta_path", [*finders, *sys.meta_path])
 
-    main(["rebuild", "skbuild_ns"])
-    assert calls == ["skbuild_ns.a", "skbuild_ns.b"]
+    main(["rebuild", *modules])
+    assert calls == expected
+
+
+def test_cli_rebuild_inplace_members(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[str] = []
+    finders = []
+    for name in ("app", "lib", "extra"):
+        root = tmp_path / name
+        pkg = root / "skbuild_shared" / name
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("raise AssertionError('imported')")
+        (pkg / "core.py").touch()
+        finder = ScikitBuildInplaceFinder(
+            known_packages=["skbuild_shared"],
+            search_paths=[str(root)],
+            path=str(root),
+            rebuild=True,
+            verbose=False,
+            build_options=[],
+        )
+        finders.append(finder)
+
+    def rebuild(finder: ScikitBuildInplaceFinder) -> None:
+        calls.append(finder.search_paths[0])
+        if finder is finders[0]:
+            msg = "build failed"
+            raise RuntimeError(msg)
+
+    monkeypatch.setattr(ScikitBuildInplaceFinder, "rebuild", rebuild)
+    monkeypatch.setattr(sys, "meta_path", [*finders, *sys.meta_path])
+    # A failed lookup must not import the parent or trigger rebuild-on-import.
+    with pytest.raises(SystemExit):
+        main(["rebuild", "skbuild_shared.lib.missing"])
+    assert "No editable install provides" in capsys.readouterr().err
+    assert not calls
+
+    with pytest.raises(SystemExit):
+        main(["rebuild", "skbuild_shared.lib.core", "skbuild_shared"])
+    err = capsys.readouterr().err
+    assert "Failed to rebuild 'skbuild_shared': build failed" in err
+    assert str(tmp_path / "app") in err
+    assert calls == [str(tmp_path / "lib"), str(tmp_path / "app")]
 
 
 @pytest.mark.parametrize(
@@ -178,7 +238,8 @@ def test_cli_rebuild_shared_namespace(
         ([], "MODULE"),
         (["missing_skbuild_module"], "No module named 'missing_skbuild_module'"),
         (["sys"], "Module 'sys' does not support rebuilding"),
-        (["pkg.child"], "top-level module name"),
+        (["pkg.child"], "No editable install provides 'pkg.child'"),
+        (["pkg..child"], "Invalid Python module name"),
     ],
 )
 def test_cli_rebuild_errors(
