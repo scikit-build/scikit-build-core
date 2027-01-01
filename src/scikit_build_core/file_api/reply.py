@@ -48,6 +48,23 @@ T = TypeVar("T")
 InputDict = dict[str, Any]
 
 
+def _reply_index(reply_dir: Path) -> Path:
+    # CMake 4.1+ leaves the last successful index in place on failure.
+    # Compare filenames lexicographically without the index-/error- prefix.
+    latest = max(
+        (*reply_dir.glob("index-*.json"), *reply_dir.glob("error-*.json")),
+        key=lambda path: path.name.partition("-")[2],
+        default=None,
+    )
+    if latest is None:
+        msg = f"index file not found in {reply_dir}"
+        raise IndexError(msg)
+    if latest.name.startswith("error-"):
+        msg = f"CMake failed to generate a build system. See {latest}"
+        raise IndexError(msg)
+    return latest
+
+
 class Converter:
     def __init__(self, base_dir: Path) -> None:
         self.base_dir = base_dir
@@ -56,8 +73,7 @@ class Converter:
         """
         Load the newest index.json file and return the Index object.
         """
-        # max() would raise ValueError, not IndexError, when there is no index
-        index_file = sorted(self.base_dir.glob("index-*.json"))[-1]  # noqa: FURB192
+        index_file = _reply_index(self.base_dir)
         return self.make_class(self._read_json(index_file), Index)
 
     def _read_json(self, path: Path) -> Any:
@@ -173,15 +189,24 @@ def load_reply_dir(path: Path) -> Index:
     return Converter(path).load()
 
 
-def main_reply(args: argparse.Namespace, /) -> None:
+def _print_reply(reply: Path, loader: "Callable[[Path], Index]") -> None:
+    from .._logging import rich_error
+
     rich_print: Callable[[object], None]
     try:
         from rich import print as rich_print
     except ModuleNotFoundError:
         rich_print = builtins.print
 
-    reply = Path(args.reply_dir)
-    rich_print(load_reply_dir(reply))
+    try:
+        index = loader(reply)
+    except IndexError as exc:
+        rich_error("{error}", error=exc)
+    rich_print(index)
+
+
+def main_reply(args: argparse.Namespace, /) -> None:
+    _print_reply(Path(args.reply_dir), load_reply_dir)
 
 
 def populate_parser(parser: argparse.ArgumentParser, /) -> None:

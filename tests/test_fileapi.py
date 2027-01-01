@@ -286,6 +286,28 @@ def test_load_reply_dir_ignores_non_json_index_backup(load, tmp_path):
     assert load(tmp_path).cmake.version.string == "3.1.0"
 
 
+@pytest.mark.parametrize("load", [load_reply_dir, load_reply_dir_cattrs])
+def test_reply_error_index(load, tmp_path):
+    # CMake 4.1+ keeps the previous successful index after a failed run.
+    success = "{" + VALID_CMAKE + ',"objects":[],"reply":{}}'
+    (tmp_path / "index-1-1.json").write_text(success, encoding="utf-8")
+    (tmp_path / "error-1-2.json").write_text(
+        "{" + VALID_CMAKE + ',"objects":[],"reply":{"codemodel-v2":'
+        '{"error":"no buildsystem generated"}}}',
+        encoding="utf-8",
+    )
+    with pytest.raises(IndexError, match=r"error-1-2\.json"):
+        load(tmp_path)
+    assert _load_file_api(tmp_path) is None
+
+    # A later successful run supersedes the error, even with a backup file.
+    (tmp_path / "index-1-3.json").write_text(
+        success.replace("Ninja", "Xcode"), encoding="utf-8"
+    )
+    (tmp_path / "error-1-4.json.bak").touch()
+    assert load(tmp_path).cmake.generator.name == "Xcode"
+
+
 @pytest.mark.parametrize("kind", BROKEN_REPLIES)
 def test_load_file_api_degrades_on_broken_reply(kind, tmp_path):
     # A broken file-api reply must not stop the build; the caller only loses
