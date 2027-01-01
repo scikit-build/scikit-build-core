@@ -31,6 +31,26 @@ def test_auto_requires_pkg_version(spec: str, version: Version):
     assert get_min_requires("scikit-build-core", reqlist) == version
 
 
+def test_auto_requires_multiple_lower_bounds():
+    # Every applicable lower bound must hold, so the effective minimum is
+    # the highest of them, whether they are in one specifier set or split
+    # across requirement entries.
+    assert (
+        get_min_requires(
+            "scikit-build-core",
+            ["scikit-build-core>=0.5,>=0.10"],
+        )
+        == Version("0.10")
+    )
+    assert (
+        get_min_requires(
+            "scikit-build-core",
+            ["scikit-build-core>=0.5", "scikit-build-core>=0.10"],
+        )
+        == Version("0.10")
+    )
+
+
 def test_auto_requires_with_marker():
     reqlist = [
         "scikit_build_core>=0.1; python_version < '3.8'",

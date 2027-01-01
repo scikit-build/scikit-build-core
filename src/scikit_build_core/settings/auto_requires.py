@@ -37,7 +37,9 @@ def get_min_requires(package: str, reqlist: Iterable[str]) -> Version | None:
         and (req.marker is None or req.marker.evaluate())
         for v in req.specifier
     )
-    return min((v for v in versions if v is not None), default=None)
+    # Every applicable lower bound must hold, so the effective minimum
+    # is the highest lower bound, not the lowest one mentioned.
+    return max((v for v in versions if v is not None), default=None)
 
 
 def min_from_spec(spec: Specifier) -> Version | None:
