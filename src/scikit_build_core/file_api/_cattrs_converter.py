@@ -3,7 +3,6 @@
 __lazy_modules__ = {
     "cattrs",
     "cattrs.preconf.json",
-    "collections.abc",
     "json",
     f"{__spec__.parent}.model.cache",
     f"{__spec__.parent}.model.cmakefiles",
@@ -13,9 +12,7 @@ __lazy_modules__ = {
     f"{__spec__.parent}.model.toolchains",
 }
 
-import builtins
 import json
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -28,6 +25,7 @@ from .model.codemodel import CodeModel, Directory, Target
 from .model.directory import InstallPath
 from .model.index import Index, Reply
 from .model.toolchains import Toolchains
+from .reply import _print_reply, _reply_index
 
 T = TypeVar("T")
 
@@ -88,23 +86,13 @@ def make_converter(base_dir: Path) -> cattrs.preconf.json.JsonConverter:
 
 
 def load_reply_dir(reply_dir: Path) -> Index:
+    index_file = _reply_index(reply_dir)
     converter = make_converter(reply_dir)
-    indexes = sorted(reply_dir.glob("index-*.json"))
-    if not indexes:
-        msg = f"index file not found in {reply_dir}"
-        raise IndexError(msg)
-    index_file = indexes[-1]
     return converter.loads(index_file.read_text("utf-8"), Index)
 
 
 if __name__ == "__main__":
     import argparse
-
-    rich_print: Callable[[object], None]
-    try:
-        from rich import print as rich_print
-    except ModuleNotFoundError:
-        rich_print = builtins.print
 
     parser = argparse.ArgumentParser(
         allow_abbrev=False,
@@ -113,5 +101,4 @@ if __name__ == "__main__":
     parser.add_argument("reply_dir", type=Path, help="Path to the reply directory")
     args = parser.parse_args()
 
-    reply = Path(args.reply_dir)
-    rich_print(load_reply_dir(reply))
+    _print_reply(args.reply_dir, load_reply_dir)

@@ -275,6 +275,20 @@ def test_cli_file_api_query(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     assert out.strip().endswith("reply")
 
 
+def test_cli_file_api_failed_generation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    error = tmp_path / "error-1.json"
+    error.write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        main(["file-api", "reply", str(tmp_path)])
+    assert exc.value.code
+    out, err = capsys.readouterr()
+    assert not out
+    assert "CMake failed to generate" in err
+    assert str(error) in err
+
+
 def _strip_ansi(text: str) -> str:
     """Drop color codes, which CI turns on via FORCE_COLOR."""
     return re.sub(r"\x1b\[.*?m", "", text)
