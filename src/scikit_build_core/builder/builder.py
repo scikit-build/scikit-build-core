@@ -405,7 +405,7 @@ class Builder:
                 python_sabi_library = get_python_library(self.config.env, abi3t=True)
             elif sabi == _SabiMode.ABI3:
                 python_sabi_library = get_python_library(self.config.env, abi3=True)
-            python_include_dir = get_python_include_dir()
+            python_include_dir = get_python_include_dir(self.config.env)
             numpy_include_dir = get_numpy_include_dir()
 
             # Classic Find Python

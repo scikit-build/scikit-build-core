@@ -203,8 +203,11 @@ def get_python_library(
     return None
 
 
-def get_python_include_dir() -> Path:
-    return Path(sysconfig.get_path("include"))
+def get_python_include_dir(env: Mapping[str, str] | None = None) -> Path:
+    if env is None:
+        env = os.environ
+    # Cross-build environments may stage headers outside sysconfig's target path.
+    return Path(env.get("PYTHON_INCLUDE_DIR") or sysconfig.get_path("include"))
 
 
 def get_platform(env: Mapping[str, str] | None = None) -> str:

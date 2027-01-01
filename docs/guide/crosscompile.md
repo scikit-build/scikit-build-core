@@ -140,6 +140,24 @@ We are investigating methods to make this work out of the box in the future.
 
 ## Manual cross compilation
 
+### Staged Python headers (Yocto / OpenEmbedded)
+
+Some cross-build environments report an on-device include directory through
+`sysconfig`, such as `/usr/include/python3.12`, while the target headers are
+staged elsewhere on the build machine. Set `PYTHON_INCLUDE_DIR` to the staged
+directory containing `Python.h`. Scikit-build-core uses this value for its
+`PYTHON_INCLUDE_DIR`, `Python_INCLUDE_DIR`, and `Python3_INCLUDE_DIR` CMake
+hints. An unset or empty value keeps the default from `sysconfig`.
+
+The variable can be supplied by the build environment or through
+`tool.scikit-build.env`. Explicit CMake definitions still take precedence. These
+hints are omitted when `cmake.python-hints = false`; disabling hints does not
+itself locate the staged headers. The headers must match the target Python
+version and ABI. This setting supplies an include-path hint, not a complete
+cross-compilation toolchain.
+
+### Toolchain files
+
 The manual cross compilation assumes you have [toolchain file] prepared defining
 the cross-compilers and where to search for the target development files,
 including the python library. A simple setup of this is to use the clang
